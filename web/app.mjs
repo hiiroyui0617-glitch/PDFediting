@@ -44,6 +44,7 @@ function overlaps(r,s){return r[0]<s[0]+s[2]&&r[0]+r[2]>s[0]&&r[1]<s[1]+s[3]&&r[
 function point(e){const r=layer.getBoundingClientRect();return {x:(e.clientX-r.left)/scale,y:(e.clientY-r.top)/scale};}
 function geom(el,o){Object.assign(el.style,{left:o.x+"px",top:o.y+"px",width:o.w+"px",height:o.h+"px",transform:"rotate("+(o.angle||0)+"deg)",border:o.bw?o.bw+"px solid "+o.border:"1px solid transparent",background:o.fill||"transparent",fontFamily:o.font,fontSize:o.size+"px",color:o.color});if(o.type==="line"){el.style.border="1px solid transparent";const l=el.querySelector(".shape-line");if(l)l.style.borderTop=Math.max(1,o.bw)+"px solid "+o.border;}}
 function drawObjects(){
+  activeBody=null;activeMath=null;caret=null;
   layer.replaceChildren();if(!pg())return;layer.classList.toggle("drawing",!["edit","select"].includes(mode));
   for(const r of pg().redactions){const el=document.createElement("div");el.className="mask";Object.assign(el.style,{left:r.rect[0]+"px",top:r.rect[1]+"px",width:r.rect[2]+"px",height:r.rect[3]+"px",background:r.black?"black":"white"});layer.append(el);}
   if(mode==="edit")for(const l of lines){if(pg().redactions.some(r=>l.rects.some(s=>overlaps(s,r.rect))))continue;
@@ -58,7 +59,7 @@ function mount(o){
     const body=document.createElement("div");body.className="body";body.contentEditable=mode==="select"?"false":"true";body.spellcheck=false;hydrate(body,o.html);el.append(body);
     body.addEventListener("focusin",e=>{if(activeBody!==body){saveBody();snapshot();}select(o.id);activeBody=body;const mf=e.composedPath().find(n=>n.tagName==="MATH-FIELD");if(mf){activeMath=mf;tab("math");}});
     body.addEventListener("input",()=>{o.html=serialize(body);markDirty();});
-    body.addEventListener("beforeinput",e=>{if(e.inputType==="insertFromPaste"){}});
+    body.addEventListener("beforeinput",e=>{if(!body.dataset.editing){snapshot();body.dataset.editing="1";}});
     body.addEventListener("paste",e=>{if(e.composedPath().some(n=>n.tagName==="MATH-FIELD"))return;e.preventDefault();document.execCommand("insertText",false,e.clipboardData.getData("text/plain"));});
     body.addEventListener("pointerdown",e=>{if(mode!=="select"){select(o.id);if(!e.composedPath().some(n=>n.tagName==="MATH-FIELD"))activeMath=null;}});
     body.addEventListener("dblclick",()=>{if(mode==="select"){mode="edit";body.contentEditable="true";body.focus();}});
@@ -107,7 +108,7 @@ layer.addEventListener("pointerup",e=>{if(!draw)return;const a=draw.a,b=point(e)
   if(w<4||h<4){if(mode==="text"||mode==="note"){w=Math.min(220,pg().w-x);h=Math.min(70,pg().h-y);}else return;}
   run(()=>createObject([x,y,w,h]));});
 async function createObject(r){snapshot();const p=pg();if(mode==="crop"){p.crop=r;drawObjects();return;}if(mode==="redact"){if(confirm("指定範囲の文字・画像・線画を保存時に削除しますか？"))p.redactions.push({rect:r,black:true});drawObjects();return;}
-  const o=base(mode,r);if(mode==="image"){pendingImage=o;$("image").click();return;}
+  const o=base(mode,r);if(mode==="image"){pendingImage={object:o,page:p.id};$("image").click();return;}
   if(mode==="rect"){o.bw=1.5;o.border=$("color").value;}
   if(mode==="line"){o.bw=1.5;o.border=$("color").value;}
   if(mode==="highlight")o.fill="#fff17688";
@@ -116,12 +117,12 @@ async function createObject(r){snapshot();const p=pg();if(mode==="crop"){p.crop=
   p.objects.push(o);if(["text","note"].includes(o.type)){mode="edit";focusObject(o);}else{mode="select";selected=o.id;drawObjects();}
 }
 let pendingImage=null;
-$("image").onchange=async()=>{const f=$("image").files[0];$("image").value="";if(!f||!pendingImage)return;const reader=new FileReader();reader.onload=()=>{pendingImage.src=reader.result;pg().objects.push(pendingImage);selected=pendingImage.id;pendingImage=null;mode="select";drawObjects();};reader.readAsDataURL(f);};
+$("image").onchange=async()=>{const f=$("image").files[0];$("image").value="";if(!f||!pendingImage)return;const reader=new FileReader();reader.onload=()=>{const p=pages.find(p=>p.id===pendingImage.page);if(p){pendingImage.object.src=reader.result;p.objects.push(pendingImage.object);if(p===pg()){selected=pendingImage.object.id;mode="select";drawObjects();}}pendingImage=null;};reader.readAsDataURL(f);};
 document.addEventListener("selectionchange",()=>{const s=getSelection();if(!s?.rangeCount)return;const r=s.getRangeAt(0),n=r.commonAncestorContainer.nodeType===1?r.commonAncestorContainer:r.commonAncestorContainer.parentElement;const b=n?.closest(".body");if(b&&layer.contains(b)){activeBody=b;caret=r.cloneRange();}});
-function restoreCaret(){if(!activeBody?.isConnected){const o=obj();if(!o||!["text","note"].includes(o.type))return false;activeBody=layer.querySelector('[data-id="'+o.id+'"] .body');}activeBody.contentEditable="true";activeBody.focus();if(caret&&activeBody.contains(caret.commonAncestorContainer)){const s=getSelection();s.removeAllRanges();s.addRange(caret);}return true;}
+function restoreCaret(){if(!activeBody?.isConnected){const o=obj();if(!o||!["text","note"].includes(o.type))return false;activeBody=layer.querySelector('[data-id="'+o.id+'"] .body');}activeBody.contentEditable="true";activeBody.focus();if(caret&&activeBody.contains(caret.commonAncestorContainer)){const s=getSelection();s.removeAllRanges();s.addRange(caret);}else{const r=document.createRange();r.selectNodeContents(activeBody);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);}return true;}
 function insertEquation(template=""){
   requireDoc();
-  if(activeMath?.isConnected&&activeMath.closest(".object")?.dataset.id===selected){activeMath.focus();if(template)activeMath.insert(template,{selectionMode:"placeholder"});saveBody();return;}
+  if(activeMath?.isConnected&&activeMath.closest(".object")?.dataset.id===selected){activeMath.focus();if(template){snapshot();activeMath.insert(template,{selectionMode:"placeholder"});}saveBody();return;}
   if(!restoreCaret()){hint("テキストボックス内の数式を入れたい位置をクリックして Alt+= を押してください。");return;}
   snapshot();const s=getSelection(),range=s.rangeCount?s.getRangeAt(0):null;if(!range||!activeBody.contains(range.commonAncestorContainer))return;
   const mf=document.createElement("math-field");mf.setAttribute("contenteditable","false");mf.setAttribute("math-virtual-keyboard-policy","manual");range.deleteContents();range.insertNode(mf);
@@ -195,3 +196,4 @@ window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.return
 status("準備完了");
 setMode("edit");
 export {actions,allText,run,pg,pages,sources,compose,download,name,snapshot,showPage,requireDoc,syncAll,addSource,base};
+import("./conversions.mjs").then(m=>m.install({actions,allText,pg,getPages:()=>pages,sources,compose,download,getName:()=>name,snapshot,showPage,requireDoc,syncAll,addSource,base,hint,status})).catch(e=>hint("追加変換機能の読み込みに失敗："+e.message));
