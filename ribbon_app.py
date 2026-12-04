@@ -86,7 +86,6 @@ class RibbonEditor(AdvancedEditor):
         self.setMinimumSize(780,560)
         # Replace only the canvas; retain page list, history and v0.4 tools.
         old=self.canvas
-        splitter=self.centralWidget().findChild(type(self.pages.parentWidget()))
         splitter=self.pages.parentWidget()
         self.canvas=OfficeCanvas(self)
         self.canvas.selected.connect(self.selection)
@@ -100,6 +99,7 @@ class RibbonEditor(AdvancedEditor):
         super().build_actions()
         self.mode.addItems(["文章編集","テキストボックス","オブジェクト選択"])
         self.legacy_actions={}
+        self.tool_buttons=[]
         for root in self.menuBar().actions():
             if root.menu():
                 for a in root.menu().actions():
@@ -159,6 +159,7 @@ class RibbonEditor(AdvancedEditor):
         self.group("ホーム","編集",[("文章編集","Aa","tool"),("オブジェクト選択","↖","tool"),("文字をコピー","▤","tool"),("選択文字を編集","✎",self.edit_selected),("削除","×",self.delete_selected)])
         self.format_group()
         self.group("ホーム","変更",[("確定","✓",self.commit_draft),("キャンセル","×",self.cancel_draft),("文字検索","⌕"),("全ページの文字検索・置換","⇄")])
+        self.group("ホーム","詳細編集",[("既存文字を置換","Aa","tool"),("文字を移動","↔","tool"),("文字サイズ・書式変更","A","tool"),("文字を追加","T","tool"),("フォントファイルを選択","F"),("標準フォントに戻す","↺")])
         self.group("挿入","テキスト・図",[("テキストボックス","T","tool"),("画像を追加","▧","tool"),("数式を追加","∑","tool"),("四角形","□","tool"),("線","╱","tool"),("コメント","▤","tool"),("ヘッダー・フッター・ページ番号","#")])
         self.group("挿入","画像の編集",[("画像を移動","↔","tool"),("画像サイズ変更","↗","tool"),("画像を置換","⇄","tool")])
         self.group("ページ","ページ操作",[("空白ページ追加","＋"),("複製","▤"),("削除","×"),("左90°回転","↶"),("右90°回転","↷"),("上へ移動","↑"),("下へ移動","↓")])
@@ -167,7 +168,7 @@ class RibbonEditor(AdvancedEditor):
         self.group("校閲","保護",[("白塗り（重ね描き）","□","tool"),("墨消し（内容削除）","■","tool"),("パスワード付き保存","◈")])
         self.group("表示","ページ・ズーム",[("閲覧","✥","tool"),("前のページ","←",lambda:self.goto(self.index-1)),("次のページ","→",lambda:self.goto(self.index+1)),("ページ番号へ移動","#"),("全ページをスクロール表示","▥"),("拡大","＋"),("縮小","−"),("幅に合わせる","↔")])
         self.group("変換","Office",[("Office → PDF","⇩"),("PDF → Word","W"),("PDF → Excel（表抽出）","X"),("PDF → PowerPoint（画像スライド）","P")])
-        self.group("変換","画像・スキャン",[("PNG画像として出力","▧"),("テキストとして出力","T"),("スキャン補正・高解像度OCR","⌕"),("PDF軽量化（可逆圧縮）","⇲")])
+        self.group("変換","画像・スキャン",[("PNG画像として出力","▧"),("テキストとして出力","T"),("スキャン補正・高解像度OCR","⌕"),("検索可能PDF（OCR・別ファイル）","T"),("PDF軽量化（可逆圧縮）","⇲")])
         self.tabs.setCurrentIndex(1)
         self.tabs.setFixedHeight(163)
         # Editing banner with explicit current mode and keyboard instructions.
@@ -220,6 +221,8 @@ class RibbonEditor(AdvancedEditor):
             if custom=="tool":
                 button.setText(name)
                 button.setIcon(glyph_icon(glyph))
+                button.setCheckable(True)
+                self.tool_buttons.append((name,button))
                 button.clicked.connect(lambda checked=False,n=name:self.set_tool(n))
             elif custom is not None:
                 button.setText(name)
@@ -241,7 +244,7 @@ class RibbonEditor(AdvancedEditor):
         v=QVBoxLayout()
         first=QHBoxLayout()
         self.family=QComboBox()
-        self.family.addItems(["自動","Helvetica","Times","Courier"])
+        self.family.addItems(["自動","游ゴシック","メイリオ","ＭＳ ゴシック","Helvetica","Times","Courier"])
         self.family.setMinimumWidth(105)
         self.font_size=QDoubleSpinBox()
         self.font_size.setRange(4,144)
@@ -291,6 +294,7 @@ class RibbonEditor(AdvancedEditor):
     def set_tool(self,name):
         if self.draft is not None:
             self.statusBar().showMessage("先に編集中の文章を確定またはキャンセルしてください。")
+            self.tool_changed(self.mode.currentText())
             return
         self.mode.setCurrentText(name)
         self.canvas.set_mode(name)
@@ -298,6 +302,8 @@ class RibbonEditor(AdvancedEditor):
     def tool_changed(self,name):
         if not hasattr(self,"mode_label"):return
         self.mode_label.setText(name)
+        for mode,button in self.tool_buttons:
+            button.setChecked(mode==name)
         hints={"文章編集":"既存の文章をクリックして編集。テキストボックスはダブルクリック。",
                "テキストボックス":"ページ上でドラッグして新しい枠を作成。",
                "オブジェクト選択":"枠をクリック、ドラッグで移動。右下の■をドラッグしてサイズ変更。"}
@@ -313,6 +319,11 @@ class RibbonEditor(AdvancedEditor):
     def title(self):
         name=Path(self.path).name if self.path else "新規PDF"
         self.setWindowTitle(("＊" if self.dirty else "")+name+" — PDFediting 1.0")
+    def load_session(self,doc,path=None,password=None):
+        self.selected_id=None
+        self.selection_page=-1
+        super().load_session(doc,path,password)
+        self.set_tool("文章編集")
     def goto(self,i):
         if self.draft is not None:
             self.pages.blockSignals(True)
@@ -378,6 +389,8 @@ class RibbonEditor(AdvancedEditor):
             self.italic_btn.setChecked(self.style_data["italic"])
             self.align_combo.setCurrentIndex(self.style_data["align"])
             self.update_color_button()
+            self.size.setValue(round(self.style_data["size"]))
+            self.color=tuple(self.style_data["color"])
         finally:
             self._setting_style=False
     def update_color_button(self):
@@ -487,9 +500,11 @@ class RibbonEditor(AdvancedEditor):
         proxy.setZValue(30)
         self.draft={"item":item,"rect":r,"editor":editor,"proxy":proxy}
         self.pages.setEnabled(False)
+        self.pages.setDragEnabled(False)
         self.apply_button.show()
         self.cancel_button.show()
         self.help_label.setText("文章を入力。ホームでフォント・文字サイズ・枠の幅と高さを調整できます。")
+        self.italic_btn.setToolTip("欧文の斜体。日本語フォントでは未対応。")
         self._setting_style=True
         self.box_width.setEnabled(True)
         self.box_height.setEnabled(True)
@@ -500,7 +515,8 @@ class RibbonEditor(AdvancedEditor):
         self.preview_font()
         editor.setFocus()
         cursor=editor.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
+        from PySide6.QtGui import QTextCursor
+        cursor.movePosition(QTextCursor.MoveOperation.End)
         editor.setTextCursor(cursor)
     def position_draft(self):
         d=self.draft
@@ -514,11 +530,12 @@ class RibbonEditor(AdvancedEditor):
         if d is None:return
         r=self.scene_rect(d["rect"])
         scale=r.width()/max(1,d["rect"].width)
-        fam={"自動":"Yu Gothic","Helvetica":"Arial","Times":"Times New Roman","Courier":"Consolas"}[self.style_data["family"]]
+        fam={"自動":"Yu Gothic","游ゴシック":"Yu Gothic","メイリオ":"Meiryo","ＭＳ ゴシック":"MS Gothic","Helvetica":"Arial","Times":"Times New Roman","Courier":"Consolas"}.get(self.style_data["family"],"Yu Gothic")
         f=QFont(fam)
         f.setPixelSize(max(6,round(self.style_data["size"]*scale)))
         f.setBold(self.style_data["bold"])
-        f.setItalic(self.style_data["italic"])
+        # The built-in CJK PDF fonts do not have italic variants.
+        f.setItalic(self.style_data["italic"] and not any(ord(c)>255 for c in d["editor"].toPlainText()))
         d["editor"].setFont(f)
         color=QColor.fromRgbF(*self.style_data["color"]).name()
         d["editor"].setStyleSheet("QPlainTextEdit { background:white; border:2px solid #1463d7; padding:3px; color:"+color+"; }")
@@ -538,6 +555,7 @@ class RibbonEditor(AdvancedEditor):
             self.canvas.scene().removeItem(proxy)
             proxy.deleteLater()
         self.pages.setEnabled(True)
+        self.pages.setDragEnabled(True)
         self.apply_button.hide()
         self.cancel_button.hide()
         self.box_width.setEnabled(False)
