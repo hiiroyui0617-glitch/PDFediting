@@ -82,7 +82,7 @@ class RibbonEditor(AdvancedEditor):
         self._setting_style=False
         self.style_data={**DEFAULT}
         super().__init__()
-        self.setWindowTitle("PDFediting 1.0")
+        self.setWindowTitle("PDFediting 1.1")
         self.resize(1450,920)
         self.setMinimumSize(780,560)
         # Replace only the canvas; retain page list, history and v0.4 tools.
@@ -586,12 +586,14 @@ class RibbonEditor(AdvancedEditor):
         self.selected_id=None
         self.mutate(lambda d:delete_box(d[self.index],b["id"]))
     def new_text_style(self):
-        return {k:v for k,v in self.style_data.items() if k not in ("rich_html","equation")}
+        return {k:v for k,v in self.style_data.items() if k not in ("rich_html","equation","native_math")}
     def edit_equation(self,item):
-        dlg=EquationDialog(self,item["text"],item["style"]["size"],item["style"]["color"])
+        dlg=EquationDialog(self,item["text"],item["style"]["size"],item["style"]["color"],item["style"].get("native_math"))
         if dlg.exec()!=dlg.DialogCode.Accepted:return
         style={**item["style"],"size":dlg.size.value(),"equation":True}
         style.pop("rich_html",None)
+        style.pop("native_math",None)
+        if dlg.native:style["native_math"]=dlg.native
         result=self.session.edit(self.index,lambda d:put_box(d[self.index],item["rect"],dlg.source.toPlainText(),style,item.get("id")))
         self.selected_id=result
         self.selection_page=self.index
@@ -775,6 +777,23 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     window=RibbonEditor()
+    if "--self-test" in sys.argv:
+        import traceback
+        try:
+            from rich_math import equation_pdf
+            d=pdf.open()
+            d.new_page()
+            window.load_session(d)
+            window.toggle_ribbon()
+            assert window.ribbon_hidden
+            window.toggle_ribbon()
+            equation_pdf(r"\frac{1}{2}")
+            window.thumb_timer.stop()
+            window.close()
+            return 0
+        except Exception:
+            traceback.print_exc()
+            return 1
     window.show()
     if len(sys.argv)>1:
         window.guard(lambda:window.open_path(sys.argv[1]))
