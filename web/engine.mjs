@@ -1,11 +1,76 @@
-import * as pdfjs from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs";
-import {convertLatexToMarkup,MathfieldElement} from "https://cdn.jsdelivr.net/npm/mathlive@0.104.2/mathlive.mjs";
-MathfieldElement.fontsDirectory="https://cdn.jsdelivr.net/npm/mathlive@0.104.2/fonts";
-pdfjs.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs";
+// Load independent dependencies on demand: a failed math CDN must not stop PDF controls.
+const CDN="https://cdn.jsdelivr.net/npm/";
+let pdfPromise,mathPromise;
+async function tryImports(urls,label){
+  const errors=[];
+  for(const url of urls){
+    try{return await import(url);}catch(e){errors.push(String(e));}
+  }
+  throw Error(label+" を読み込めません。ネット接続を確認して再試行してください。 ("+errors.at(-1)+")");
+}
+export function ensurePdf(){
+  if(!pdfPromise)pdfPromise=tryImports([
+    CDN+"pdfjs-dist@4.10.38/legacy/build/pdf.mjs",
+    "https://unpkg.com/pdfjs-dist@4.10.38/legacy/build/pdf.mjs"
+  ],"PDF表示ライブラリ").then(m=>{
+    m.GlobalWorkerOptions.workerSrc=CDN+"pdfjs-dist@4.10.38/legacy/build/pdf.worker.mjs";
+    return m;
+  }).catch(e=>{pdfPromise=null;throw e;});
+  return pdfPromise;
+}
+export function ensureMath(){
+  if(!mathPromise)mathPromise=tryImports([
+    CDN+"mathlive@0.105.3/mathlive.min.mjs",
+    "https://unpkg.com/mathlive@0.105.3/mathlive.min.mjs"
+  ],"数式ライブラリ").then(m=>{
+    if(!customElements.get("math-field")||typeof m.convertLatexToMarkup!=="function")throw Error("数式ライブラリの初期化に失敗しました。");
+    m.MathfieldElement.fontsDirectory=CDN+"mathlive@0.105.3/fonts";
+    if(!document.querySelector("link[data-math-css]")){
+      const link=document.createElement("link");
+      link.rel="stylesheet";link.href=CDN+"mathlive@0.105.3/mathlive-static.css";
+      link.dataset.mathCss="1";document.head.append(link);
+    }
+    return m;
+  }).catch(e=>{mathPromise=null;throw e;});
+  return mathPromise;
+}
+const scripts=new Map();
+export function ensureScript(global,path){
+  if(window[global])return Promise.resolve(window[global]);
+  if(!scripts.has(global))scripts.set(global,new Promise((resolve,reject)=>{
+    const s=document.createElement("script");s.src=CDN+path;s.async=true;
+    const timer=setTimeout(()=>{s.remove();reject(Error(global+" の取得がタイムアウトしました。"));},18000);
+    s.onload=()=>{clearTimeout(timer);if(window[global])resolve(window[global]);else reject(Error(global+" が初期化されませんでした。"));};
+    s.onerror=()=>{clearTimeout(timer);reject(Error(global+" の読み込みに失敗しました。"));};
+    document.head.append(s);
+  }).catch(e=>{scripts.delete(global);throw e;}));
+  return scripts.get(global);
+}
+export const ensureLib=()=>ensureScript("PDFLib","pdf-lib@1.17.1/dist/pdf-lib.min.js");
+export const ensureCanvas=()=>ensureScript("html2canvas","html2canvas@1.4.1/dist/html2canvas.min.js");
+// Local allow-list sanitizer: document parsing is inert and only safe elements
+// and explicit attributes are copied. No external URLs or event handlers.
+const allowedTags=new Set(["DIV","P","BR","SPAN","B","STRONG","I","EM","U","S","STRIKE","SUB","SUP","FONT"]);
+const safeAttrs=new Set(["style","color","face","size","align","data-latex"]);
+export function sanitize(html){
+  const src=document.createElement("template");src.innerHTML=String(html||"");
+  const out=document.createElement("template");
+  function copy(node,parent){
+    if(node.nodeType===3){parent.append(document.createTextNode(node.textContent));return;}
+    if(node.nodeType!==1)return;
+    if(["SCRIPT","STYLE","IFRAME","OBJECT","EMBED","SVG","MATH","IMG","LINK","META","TEMPLATE"].includes(node.tagName.toUpperCase()))return;
+    if(!allowedTags.has(node.tagName)){for(const ch of node.childNodes)copy(ch,parent);return;}
+    const el=document.createElement(node.tagName.toLowerCase());
+    for(const a of node.attributes)if(safeAttrs.has(a.name))el.setAttribute(a.name,a.value);
+    for(const ch of node.childNodes)copy(ch,el);
+    parent.append(el);
+  }
+  for(const n of src.content.childNodes)copy(n,out.content);
+  return out.innerHTML;
+}
 export const clone=x=>JSON.parse(JSON.stringify(x));
 export const uid=()=>crypto.randomUUID();
 export const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-export const sanitize=html=>DOMPurify.sanitize(String(html||""),{ALLOWED_TAGS:["div","p","br","span","b","strong","i","em","u","s","strike","sub","sup","font"],ALLOWED_ATTR:["style","color","face","size","align","data-latex"],ALLOW_DATA_ATTR:false,FORBID_ATTR:["id","class"],FORBID_TAGS:["style","script","img","svg","math","a"]});
 export function safeHTML(html){
   const t=document.createElement("template");t.innerHTML=sanitize(html);
   for(const el of t.content.querySelectorAll("[style]")){
@@ -22,14 +87,17 @@ export function hydrate(body,html){
     const math=document.createElement("math-field");
     math.setAttribute("contenteditable","false");
     math.setAttribute("math-virtual-keyboard-policy","manual");
-    math.value=placeholder.dataset.latex;
+    const latex=placeholder.dataset.latex;
+    math.textContent=latex;
     placeholder.replaceWith(math);
+    if(customElements.get("math-field"))math.value=latex;
+    else ensureMath().then(()=>{if(math.isConnected)math.value=latex;}).catch(e=>{math.title=e.message;math.classList.add("math-unavailable");});
   }
 }
 export function serialize(body){
   const copy=body.cloneNode(true);
   const actual=body.querySelectorAll("math-field"),copies=copy.querySelectorAll("math-field");
-  copies.forEach((node,i)=>{const span=document.createElement("span");span.dataset.latex=actual[i].value||"";node.replaceWith(span);});
+  copies.forEach((node,i)=>{const span=document.createElement("span");span.dataset.latex=actual[i].value??actual[i].textContent??"";node.replaceWith(span);});
   return safeHTML(copy.innerHTML);
 }
 export function textFrom(html){
@@ -45,6 +113,7 @@ export function download(data,name,type="application/octet-stream"){
   a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
 }
 export async function openSource(bytes){
+  const pdfjs=await ensurePdf();
   const task=pdfjs.getDocument({data:bytes.slice(),isEvalSupported:false,
     cMapUrl:"https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/cmaps/",cMapPacked:true,
     standardFontDataUrl:"https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/standard_fonts/"});
@@ -59,6 +128,7 @@ export async function renderPage(source,page,scale=1){
   return {canvas,p,vp};
 }
 export async function getLines(source,page){
+  const pdfjs=await ensurePdf();
   const p=await source.getPage(page+1),v=p.getViewport({scale:1});
   const tc=await p.getTextContent(),lines=[];
   for(const item of tc.items){
@@ -84,6 +154,8 @@ export async function getLines(source,page){
   return blocks;
 }
 export async function makeOverlay(obj){
+  const html2canvas=await ensureCanvas();
+  const math=obj.html?.includes("data-latex")?await ensureMath():null;
   const c=document.createElement("div");
   c.className="export-body";
   Object.assign(c.style,{position:"absolute",left:"0",top:"0",zIndex:"-100",pointerEvents:"none",width:obj.w+"px",height:obj.h+"px",background:obj.fill||"transparent",border:obj.bw?obj.bw+"px solid "+obj.border:"none",fontFamily:obj.font,fontSize:obj.size+"px",color:obj.color});
@@ -95,7 +167,7 @@ export async function makeOverlay(obj){
     c.innerHTML=safeHTML(obj.html);
     for(const p of c.querySelectorAll("[data-latex]")){
       const latex=p.dataset.latex;
-      p.innerHTML=convertLatexToMarkup(latex,{defaultMode:"math"});
+      p.innerHTML=math.convertLatexToMarkup(latex,{defaultMode:"math"});
       p.style.display="inline-block";p.style.verticalAlign="middle";
     }
   }
@@ -148,7 +220,7 @@ export async function encryptPDF(bytes,password){
   }finally{d.destroy();}
 }
 export async function compose(sources,pages){
-  const {PDFDocument,degrees}=PDFLib,out=await PDFDocument.create(),cache=new Map();
+  const {PDFDocument,degrees}=await ensureLib(),out=await PDFDocument.create(),cache=new Map();
   for(const pg of pages){
     const src=sources.get(pg.source);
     let doc;
