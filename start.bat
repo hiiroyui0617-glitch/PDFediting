@@ -12,7 +12,7 @@ if not exist ".venv\.installed-v04" (
     if errorlevel 1 goto fail
     echo OK> ".venv\.installed-v04"
 )
-".venv\Scripts\python.exe" advanced_app.py %*
+".venv\Scripts\python.exe" ribbon_app.py %*
 if errorlevel 1 goto fail
 exit /b 0
 :fail
