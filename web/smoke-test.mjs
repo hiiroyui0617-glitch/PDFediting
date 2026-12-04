@@ -2,10 +2,19 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser=await chromium.launch({headless:true});
 try{
+ const offline=await browser.newPage();
+ await offline.route("https://**/*",route=>route.abort());
+ await offline.goto("http://127.0.0.1:8080/");
+ await offline.waitForFunction(()=>document.documentElement.dataset.editorReady==="true");
+ await offline.locator("[data-tab=insert]").click();
+ assert.equal(await offline.locator("[data-panel=insert]").isVisible(),true);
+ await offline.locator("#collapse").click();
+ assert.equal(await offline.locator("#ribbon").isVisible(),false);
+ await offline.close();
  const page=await browser.newPage({viewport:{width:1450,height:950},acceptDownloads:true});
  page.on("pageerror",e=>console.error("browser error",e));
  await page.goto("http://127.0.0.1:8080/");
- await page.waitForFunction(()=>document.querySelector("#status").textContent==="準備完了",{},{timeout:60000});
+ await page.waitForFunction(()=>document.documentElement.dataset.editorReady==="true",{},{timeout:60000});
  await page.locator("#welcome [data-act=new]").click();
  await page.locator("#sheet").waitFor({state:"visible"});
  await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("1 / 1"));
@@ -32,7 +41,8 @@ try{
  await page.locator("header [data-act=save]").click();
  assert.match((await pdf).suggestedFilename(),/\.pdf$/);
  const redacted=await page.evaluate(async()=>{
-  const engine=await import("./web/engine.mjs");
+  const engine=await import("./web/engine.mjs?v=122");
+  const PDFLib=await engine.ensureLib();
   const doc=await PDFLib.PDFDocument.create(),p=doc.addPage([300,300]);
   p.drawText("REMOVE",{x:40,y:230,size:12});p.drawText("KEEP",{x:40,y:170,size:12});
   const bytes=await doc.save(),source=await engine.openSource(bytes);
