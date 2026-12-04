@@ -12,7 +12,9 @@ from pdf_engine import Session, open_pdf, save_atomic, parse_pages, replace_span
 class Canvas(QGraphicsView):
     selected = Signal(object)
     def __init__(self):
-        super().__init__(QGraphicsScene())
+        super().__init__()
+        self._scene=QGraphicsScene(self)
+        self.setScene(self._scene)
         self.setBackgroundBrush(QColor("#4a505b"))
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.mode = "閲覧"
@@ -162,6 +164,8 @@ class Editor(QMainWindow):
         self.password=password
         self.index=0
         self.dirty=False
+        self.matches=[]
+        self.match_index=-1
         self.refresh()
     def read_doc(self,path):
         password=None
@@ -391,7 +395,7 @@ class Editor(QMainWindow):
             order[self.index],order[j]=order[j],order[self.index]
             self.mutate(lambda d:d.select(order),j)
     def duplicate(self):
-        self.mutate(lambda d:d.fullcopy_page(self.index,to=self.index+1),self.index+1)
+        self.mutate(lambda d:d.fullcopy_page(self.index,to=self.index+1 if self.index+1<d.page_count else -1),self.index+1)
     def delete(self):
         self.require()
         if self.doc.page_count<=1:
@@ -482,7 +486,7 @@ class Editor(QMainWindow):
         self.statusBar().showMessage(f"検索結果 {self.match_index+1}/{len(self.matches)}")
     def metadata(self):
         self.require()
-        data=self.doc.metadata
+        data={k:v for k,v in self.doc.metadata.items() if k not in ("format","encryption")}
         t,ok=QInputDialog.getText(self,"文書情報","タイトル：",text=data.get("title") or "")
         if ok:
             a,ok=QInputDialog.getText(self,"文書情報","作成者：",text=data.get("author") or "")
