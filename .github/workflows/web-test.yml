@@ -1,0 +1,33 @@
+name: Web editor tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'web/**'
+      - '.github/workflows/web-test.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          node --check web/app.mjs
+          node --check web/engine.mjs
+          node --check web/conversions.mjs
+      - name: Install browser test runner
+        run: |
+          npm install --no-save playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Browser smoke tests
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 > /tmp/pdfediting-server.log 2>&1 &
+          node web/smoke-test.mjs
