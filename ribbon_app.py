@@ -141,7 +141,7 @@ class RibbonEditor(AdvancedEditor):
         self.tabs.setDocumentMode(True)
         outer.addWidget(self.tabs)
         self._tab_layout={}
-        for name in ("ファイル","ホーム","挿入","ページ","校閲","表示","変換"):
+        for name in ("ファイル","ホーム","挿入","ページ","校閲","表示","変換","詳細"):
             sc=QScrollArea()
             sc.setWidgetResizable(True)
             sc.setFrameShape(QFrame.Shape.NoFrame)
@@ -159,7 +159,7 @@ class RibbonEditor(AdvancedEditor):
         self.group("ホーム","編集",[("文章編集","Aa","tool"),("オブジェクト選択","↖","tool"),("文字をコピー","▤","tool"),("選択文字を編集","✎",self.edit_selected),("削除","×",self.delete_selected)])
         self.format_group()
         self.group("ホーム","変更",[("確定","✓",self.commit_draft),("キャンセル","×",self.cancel_draft),("文字検索","⌕"),("全ページの文字検索・置換","⇄")])
-        self.group("ホーム","詳細編集",[("既存文字を置換","Aa","tool"),("文字を移動","↔","tool"),("文字サイズ・書式変更","A","tool"),("文字を追加","T","tool"),("フォントファイルを選択","F"),("標準フォントに戻す","↺")])
+        self.group("詳細","従来の編集ツール",[("既存文字を置換","Aa","tool"),("文字を移動","↔","tool"),("文字サイズ・書式変更","A","tool"),("文字を追加","T","tool"),("フォントファイルを選択","F"),("標準フォントに戻す","↺")])
         self.group("挿入","テキスト・図",[("テキストボックス","T","tool"),("画像を追加","▧","tool"),("数式を追加","∑","tool"),("四角形","□","tool"),("線","╱","tool"),("コメント","▤","tool"),("ヘッダー・フッター・ページ番号","#")])
         self.group("挿入","画像の編集",[("画像を移動","↔","tool"),("画像サイズ変更","↗","tool"),("画像を置換","⇄","tool")])
         self.group("ページ","ページ操作",[("空白ページ追加","＋"),("複製","▤"),("削除","×"),("左90°回転","↶"),("右90°回転","↷"),("上へ移動","↑"),("下へ移動","↓")])
@@ -508,6 +508,9 @@ class RibbonEditor(AdvancedEditor):
         self._setting_style=True
         self.box_width.setEnabled(True)
         self.box_height.setEnabled(True)
+        bounds=self.doc[self.index].rect*self.doc[self.index].derotation_matrix
+        self.box_width.setMaximum(max(10,int(bounds.x1-r.x0)))
+        self.box_height.setMaximum(max(10,int(bounds.y1-r.y0)))
         self.box_width.setValue(max(10,round(r.width)))
         self.box_height.setValue(max(10,round(r.height)))
         self._setting_style=False
