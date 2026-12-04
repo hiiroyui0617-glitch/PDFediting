@@ -364,7 +364,8 @@ class RibbonEditor(AdvancedEditor):
         if not b:return
         r=self.scene_rect(b["rect"])
         s=self.canvas.scene()
-        pen=QPen(QColor("#1463d7"),1.6)
+        pen=QPen(QColor("#1463d7"))
+        pen.setWidthF(1.6)
         pen.setCosmetic(True)
         rect=s.addRect(r,pen,QBrush(Qt.BrushStyle.NoBrush))
         rect.setZValue(10)
@@ -595,6 +596,8 @@ class RibbonEditor(AdvancedEditor):
         self.dirty=True
         self.matches=[]
         self.end_draft()
+        if item["kind"]=="box":
+            self.set_tool("オブジェクト選択")
         self.refresh()
     def closeEvent(self,e):
         if self.draft is not None:
