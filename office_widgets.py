@@ -2,7 +2,8 @@
 from PySide6.QtCore import Qt,Signal,QEvent,QTimer
 from PySide6.QtGui import QTextCharFormat,QTextCursor,QFont,QPixmap,QImage,QColor
 from PySide6.QtWidgets import (QTextEdit,QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPlainTextEdit,
-    QPushButton,QComboBox,QDialogButtonBox,QSpinBox,QGridLayout,QGroupBox,QLineEdit)
+    QPushButton,QComboBox,QDialogButtonBox,QSpinBox,QGridLayout,QGroupBox,QLineEdit,QMessageBox)
+import base64
 import pymupdf as pdf
 from rich_math import SafeDocument,equation_pdf
 
@@ -90,12 +91,19 @@ TEMPLATES={
 SYMBOLS=["α","β","γ","θ","ω","π","μ","λ","∑","∫","∞","×","÷","≤","≥","≠",r"\Delta",r"\partial",r"\nabla",r"\rightarrow",r"\pm",r"\cdot"]
 
 class EquationDialog(QDialog):
-    def __init__(self,parent,source="",size=18,color=(0,0,0)):
+    def __init__(self,parent,source="",size=18,color=(0,0,0),native=None):
         super().__init__(parent)
         self.setWindowTitle("数式エディター — 構造・記号")
         self.resize(760,460)
         self.color=color
+        self.native=native
         layout=QVBoxLayout(self)
+        native_button=QPushButton("Microsoft Word の純正数式エディターを使用（Wordが必要）")
+        native_button.clicked.connect(self.open_native)
+        layout.addWidget(native_button)
+        reset=QPushButton("独自エディターに切り替える")
+        reset.clicked.connect(self.reset_native)
+        layout.addWidget(reset)
         tools=QGroupBox("数式の構造")
         grid=QGridLayout(tools)
         for i,name in enumerate(TEMPLATES):
@@ -142,8 +150,27 @@ class EquationDialog(QDialog):
         self.timer.timeout.connect(self.render_preview)
         self.source.textChanged.connect(lambda:self.timer.start(250))
         self.size.valueChanged.connect(lambda:self.timer.start(150))
+        self.source.setReadOnly(bool(self.native))
         self.render_preview()
+    def open_native(self):
+        from native_word import native_edit
+        try:
+            result=native_edit(self,self.native)
+            if result:
+                self.native=result
+                self.source.setPlainText("Microsoft Word 数式 (OMML)")
+                self.source.setReadOnly(True)
+                self.render_preview()
+        except Exception as e:
+            QMessageBox.warning(self,"Word数式",str(e))
+    def reset_native(self):
+        if self.native:
+            self.native=None
+            self.source.setReadOnly(False)
+            self.source.clear()
+            self.render_preview()
     def structure(self,name):
+        if self.native:return
         template,labels=TEMPLATES[name]
         d=QDialog(self)
         d.setWindowTitle(name)
@@ -168,7 +195,7 @@ class EquationDialog(QDialog):
             self.source.setFocus()
     def render_preview(self):
         try:
-            data=equation_pdf(self.source.toPlainText(),self.size.value(),self.color)
+            data=base64.b64decode(self.native["pdf"],validate=True) if self.native else equation_pdf(self.source.toPlainText(),self.size.value(),self.color)
             with pdf.open(stream=data,filetype="pdf") as doc:
                 p=doc[0]
                 factor=min(3,640/max(p.rect.width,1),100/max(p.rect.height,1))
