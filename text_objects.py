@@ -1,6 +1,8 @@
 """Editable PDF paragraphs and persistent FreeText boxes (PDFediting 1.0)."""
 import json
 import uuid
+import os
+from pathlib import Path
 import pymupdf as pdf
 
 KEY="PDFeditingBox"
@@ -29,10 +31,25 @@ def draw_text(page,rect,text,style=None,padding=3):
     if not text.strip():
         return
     opts={}
-    if cjk and s["bold"]:
+    # Windows Japanese fonts, when available; otherwise use built-in CJK.
+    family=s["family"]
+    fonts={"游ゴシック":("YuGothR.ttc","YuGothB.ttc"),
+           "メイリオ":("meiryo.ttc","meiryob.ttc"),
+           "ＭＳ ゴシック":("msgothic.ttc","msgothic.ttc")}
+    if cjk and family in fonts and os.name=="nt":
+        file=Path(os.environ.get("WINDIR","C:/Windows"))/"Fonts"/fonts[family][int(bool(s["bold"]))]
+        if file.is_file():
+            try:
+                font=pdf.Font(fontfile=str(file))
+                if all(font.has_glyph(ord(ch)) for ch in text if not ch.isspace()):
+                    name="UserCJK"+str(abs(hash(str(file))))
+                    opts["fontfile"]=str(file)
+            except Exception:
+                pass
+    if cjk and s["bold"] and "fontfile" not in opts:
         opts.update(render_mode=2,border_width=.3)
     if page.insert_textbox(r,text,fontsize=s["size"],fontname=name,
-                           color=tuple(s["color"]),align=s["align"],**opts)<0:
+                           color=tuple(s["color"]),align=s["align"],lineheight=1.2,**opts)<0:
         raise ValueError("文章が枠内に収まりません。枠を広げるか文字サイズを小さくしてください。")
 
 def box_list(page):
@@ -81,6 +98,7 @@ def put_box(page, rect, text, style=None, box_id=None):
         xref=annot.xref
         # Import the appearance as an independent Form XObject, then remove
         # the temporary page painting command (only the annotation displays it).
+        page.wrap_contents()
         old=page.get_contents()
         appearance=page.show_pdf_page(rect,source,0,keep_proportion=False)
         doc.xref_set_key(page.xref,"Contents","["+" ".join(f"{x} 0 R" for x in old)+"]")
@@ -134,7 +152,7 @@ def paragraph_at(page,point):
             size=first["size"]
             editrect=pdf.Rect(max(bounds.x0,rect.x0-3),max(bounds.y0,rect.y0-3),
                 min(right,max(rect.x1+3,rect.x0+min(200,bounds.width*.5))),
-                min(limit,max(rect.y1+5,rect.y0+size*1.65+6)))
+                min(limit,max(rect.y1+8,rect.y0+size*1.8+6)))
             font=first.get("font","").lower()
             color=[((first["color"]>>shift)&255)/255 for shift in (16,8,0)]
             return {"kind":"paragraph","rect":editrect,"original_rect":rect,
@@ -156,6 +174,8 @@ def replace_paragraph(page,item,rect,text,style):
         with pdf.open() as trial:
             p=trial.new_page(width=rect.width,height=rect.height)
             draw_text(p,p.rect,text,style)
+    if any(a.type[0]==pdf.PDF_ANNOT_REDACT for a in page.annots() or []):
+        raise ValueError("未適用の墨消し注釈があります。先に処理してください。")
     for r in item["spans"]:
         # Slightly shrink vertically to avoid touching adjacent line glyphs.
         r=pdf.Rect(r)
