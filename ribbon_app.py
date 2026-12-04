@@ -220,8 +220,8 @@ class RibbonEditor(AdvancedEditor):
             self.toggle_ribbon()
     def equation_shortcut(self):
         if self.draft is not None:
-            self.statusBar().showMessage("文章を確定してから数式の配置範囲を選択してください。")
-            return
+            self.commit_draft()
+            if self.draft is not None:return
         self.set_tool("数式を追加")
         self.help_label.setText("数式を配置する範囲をドラッグしてください。")
     def group_frame(self,tab,title):
@@ -634,6 +634,7 @@ class RibbonEditor(AdvancedEditor):
         editor.setStyleSheet("QTextEdit { background: rgba(255,255,255,245); border:2px solid #1463d7; padding:3px; selection-background-color:#b7d3ff; color:#162235; }")
         editor.apply_requested.connect(self.commit_draft)
         editor.cancel_requested.connect(self.cancel_draft)
+        editor.equation_requested.connect(self.equation_shortcut)
         proxy=self.canvas.scene().addWidget(editor)
         proxy.setZValue(30)
         self.draft={"item":item,"rect":r,"editor":editor,"proxy":proxy}
@@ -658,6 +659,7 @@ class RibbonEditor(AdvancedEditor):
         from PySide6.QtGui import QTextCursor
         cursor.movePosition(QTextCursor.MoveOperation.End)
         editor.setTextCursor(cursor)
+        editor.document().setModified(False)
     def position_draft(self):
         d=self.draft
         if d is None:return
@@ -717,7 +719,7 @@ class RibbonEditor(AdvancedEditor):
                 self.selected_id=result
                 self.selection_page=self.index
             else:
-                if text==item["text"] and style==item["style"] and rect==item["rect"]:
+                if text==item["text"] and not d["editor"].document().isModified() and rect==item["rect"]:
                     self.cancel_draft()
                     return
                 def replace(doc):
