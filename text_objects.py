@@ -26,6 +26,10 @@ def style_for(text, style=None):
 
 def draw_text(page,rect,text,style=None,padding=3):
     s,name,cjk=style_for(text,style)
+    if s.get("rich_html") or s.get("equation"):
+        from rich_math import paint_special
+        if paint_special(page,rect,text,s):
+            return
     r=pdf.Rect(rect)+(padding,padding,-padding,-padding)
     if r.is_empty:
         raise ValueError("テキストボックスが小さすぎます。")
