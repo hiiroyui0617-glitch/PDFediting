@@ -3,10 +3,11 @@ import sys
 from pathlib import Path
 import pymupdf as pdf
 from PySide6.QtCore import Qt,QSize,Signal,QPointF,QRectF
-from PySide6.QtGui import QColor,QFont,QPen,QBrush,QKeySequence,QAction,QIcon,QPixmap,QPainter
+from PySide6.QtGui import QColor,QFont,QPen,QBrush,QKeySequence,QAction,QIcon,QPixmap,QPainter,QTextCharFormat,QTextCursor
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QTabWidget,
     QToolButton,QLabel,QFrame,QComboBox,QSpinBox,QDoubleSpinBox,QColorDialog,QMessageBox,
     QPlainTextEdit,QGraphicsView,QToolBar,QStyle,QScrollArea,QPushButton,QSizePolicy)
+from office_widgets import RichEditor,EquationDialog
 from app import Canvas
 from advanced_app import AdvancedEditor
 from text_objects import DEFAULT,box_list,box_at,put_box,delete_box,paragraph_at,replace_paragraph
@@ -133,7 +134,17 @@ class RibbonEditor(AdvancedEditor):
             b.setIconSize(QSize(20,20))
             quick.addWidget(b)
         quick.addStretch()
-        self.quick_hint=QLabel("ローカル編集  •  v1.0")
+        self.ribbon_hidden=False
+        self.ribbon_toggle=QToolButton()
+        self.ribbon_toggle.setText("リボンを折りたたむ  ⌃")
+        self.ribbon_toggle.setToolTip("Ctrl+F1 で切り替え")
+        self.ribbon_toggle.clicked.connect(self.toggle_ribbon)
+        quick.addWidget(self.ribbon_toggle)
+        toggle=QAction("リボンの表示切替",self)
+        toggle.setShortcut(QKeySequence("Ctrl+F1"))
+        toggle.triggered.connect(self.toggle_ribbon)
+        self.addAction(toggle)
+        self.quick_hint=QLabel("ローカル編集  •  v1.1")
         quick.addWidget(self.quick_hint)
         outer.addWidget(top)
         self.tabs=QTabWidget()
@@ -171,6 +182,12 @@ class RibbonEditor(AdvancedEditor):
         self.group("変換","画像・スキャン",[("PNG画像として出力","▧"),("テキストとして出力","T"),("スキャン補正・高解像度OCR","⌕"),("検索可能PDF（OCR・別ファイル）","T"),("PDF軽量化（可逆圧縮）","⇲")])
         self.tabs.setCurrentIndex(1)
         self.tabs.setFixedHeight(163)
+        self.tabs.tabBar().tabBarDoubleClicked.connect(lambda _:self.toggle_ribbon())
+        self.tabs.tabBar().tabBarClicked.connect(self.open_ribbon_tab)
+        eq=QAction("数式を挿入",self)
+        eq.setShortcut(QKeySequence("Alt+="))
+        eq.triggered.connect(self.equation_shortcut)
+        self.addAction(eq)
         # Editing banner with explicit current mode and keyboard instructions.
         info=QFrame()
         info.setObjectName("infobar")
@@ -194,6 +211,19 @@ class RibbonEditor(AdvancedEditor):
         outer.addWidget(central,1)
         self.setCentralWidget(shell)
         self.mode.currentTextChanged.connect(self.tool_changed)
+    def toggle_ribbon(self,*args):
+        self.ribbon_hidden=not self.ribbon_hidden
+        self.tabs.setFixedHeight(self.tabs.tabBar().sizeHint().height()+3 if self.ribbon_hidden else 163)
+        self.ribbon_toggle.setText("リボンを表示  ⌄" if self.ribbon_hidden else "リボンを折りたたむ  ⌃")
+    def open_ribbon_tab(self,index):
+        if self.ribbon_hidden:
+            self.toggle_ribbon()
+    def equation_shortcut(self):
+        if self.draft is not None:
+            self.statusBar().showMessage("文章を確定してから数式の配置範囲を選択してください。")
+            return
+        self.set_tool("数式を追加")
+        self.help_label.setText("数式を配置する範囲をドラッグしてください。")
     def group_frame(self,tab,title):
         frame=QFrame()
         frame.setObjectName("ribbonGroup")
@@ -267,7 +297,17 @@ class RibbonEditor(AdvancedEditor):
         self.color_btn.setText("文字色")
         self.align_combo=QComboBox()
         self.align_combo.addItems(["左揃え","中央揃え","右揃え"])
-        for w in (self.bold_btn,self.italic_btn,self.color_btn,self.align_combo):
+        self.underline_btn=QToolButton()
+        self.underline_btn.setText("U")
+        self.sub_btn=QToolButton()
+        self.sub_btn.setText("x₂")
+        self.super_btn=QToolButton()
+        self.super_btn.setText("x²")
+        for button,kind,key in [(self.underline_btn,"underline","Ctrl+U"),(self.sub_btn,"sub","Ctrl+="),(self.super_btn,"super","Ctrl+Shift+=")]:
+            button.setCheckable(True)
+            button.setToolTip(key)
+            button.clicked.connect(lambda checked=False,k=kind:self.toggle_character(k))
+        for w in (self.bold_btn,self.italic_btn,self.underline_btn,self.sub_btn,self.super_btn,self.color_btn,self.align_combo):
             second.addWidget(w)
         v.addLayout(second)
         third=QHBoxLayout()
@@ -285,12 +325,34 @@ class RibbonEditor(AdvancedEditor):
         h.addLayout(v)
         self.family.currentTextChanged.connect(self.format_changed)
         self.font_size.valueChanged.connect(self.format_changed)
-        self.bold_btn.toggled.connect(self.format_changed)
-        self.italic_btn.toggled.connect(self.format_changed)
+        self.bold_btn.clicked.connect(lambda checked=False:self.toggle_character("bold"))
+        self.italic_btn.clicked.connect(lambda checked=False:self.toggle_character("italic"))
         self.align_combo.currentIndexChanged.connect(self.format_changed)
         self.color_btn.clicked.connect(self.pick_text_color)
         self.box_width.valueChanged.connect(self.resize_draft)
         self.box_height.valueChanged.connect(self.resize_draft)
+    def toggle_character(self,kind):
+        if self.draft is None and self.selected_box():
+            self.edit_selected()
+        if self.draft is not None:
+            editor=self.draft["editor"]
+            editor.toggle(kind)
+            editor.setFocus()
+            self.sync_character(editor.currentCharFormat())
+        elif kind in ("bold","italic"):
+            self.style_data[kind]=self.bold_btn.isChecked() if kind=="bold" else self.italic_btn.isChecked()
+        else:
+            self.statusBar().showMessage("文章またはテキストボックスを編集してから使用してください。")
+    def sync_character(self,fmt):
+        self._setting_style=True
+        try:
+            self.bold_btn.setChecked(fmt.fontWeight()>=QFont.Weight.Bold)
+            self.italic_btn.setChecked(fmt.fontItalic())
+            self.underline_btn.setChecked(fmt.fontUnderline())
+            self.sub_btn.setChecked(fmt.verticalAlignment()==QTextCharFormat.VerticalAlignment.AlignSubScript)
+            self.super_btn.setChecked(fmt.verticalAlignment()==QTextCharFormat.VerticalAlignment.AlignSuperScript)
+        finally:
+            self._setting_style=False
     def set_tool(self,name):
         if self.draft is not None:
             self.statusBar().showMessage("先に編集中の文章を確定またはキャンセルしてください。")
@@ -318,7 +380,7 @@ class RibbonEditor(AdvancedEditor):
         super().guard(fn)
     def title(self):
         name=Path(self.path).name if self.path else "新規PDF"
-        self.setWindowTitle(("＊" if self.dirty else "")+name+" — PDFediting 1.0")
+        self.setWindowTitle(("＊" if self.dirty else "")+name+" — PDFediting 1.1")
     def load_session(self,doc,path=None,password=None):
         self.selected_id=None
         self.selection_page=-1
@@ -403,20 +465,51 @@ class RibbonEditor(AdvancedEditor):
               bold=self.bold_btn.isChecked(),italic=self.italic_btn.isChecked(),align=self.align_combo.currentIndex())
         self.size.setValue(round(self.font_size.value()))
         if self.draft is not None:
-            self.preview_font()
+            editor=self.draft["editor"]
+            fmt=QTextCharFormat()
+            sender=self.sender()
+            if sender==self.family:
+                fmt.setFontFamilies([self.qt_family()])
+            elif sender==self.font_size:
+                fmt.setFontPointSize(self.font_size.value())
+            elif sender==self.align_combo:
+                editor.setAlignment([Qt.AlignmentFlag.AlignLeft,Qt.AlignmentFlag.AlignHCenter,Qt.AlignmentFlag.AlignRight][self.align_combo.currentIndex()])
+                return
+            editor.mergeCurrentCharFormat(fmt)
         elif self.selected_box():
             b=self.selected_box()
-            self.guard(lambda:self.update_box(b,b["rect"]))
+            if b["style"].get("rich_html"):
+                requested=dict(self.style_data)
+                self.begin_draft(b)
+                self.set_style(requested)
+                editor=self.draft["editor"]
+                editor.selectAll()
+                fmt=QTextCharFormat()
+                fmt.setFontPointSize(requested["size"])
+                fmt.setFontFamilies([self.qt_family()])
+                editor.mergeCurrentCharFormat(fmt)
+            else:
+                self.guard(lambda:self.update_box(b,b["rect"]))
     def pick_text_color(self):
         c=QColorDialog.getColor(QColor.fromRgbF(*self.style_data["color"]),self)
         if c.isValid():
             self.style_data["color"]=[c.redF(),c.greenF(),c.blueF()]
             self.color=tuple(self.style_data["color"])
             self.update_color_button()
-            if self.draft is not None:self.preview_font()
+            if self.draft is not None:
+                fmt=QTextCharFormat()
+                fmt.setForeground(c)
+                self.draft["editor"].mergeCurrentCharFormat(fmt)
             elif self.selected_box():
                 b=self.selected_box()
-                self.guard(lambda:self.update_box(b,b["rect"]))
+                if b["style"].get("rich_html"):
+                    self.begin_draft(b)
+                    self.draft["editor"].selectAll()
+                    fmt=QTextCharFormat()
+                    fmt.setForeground(c)
+                    self.draft["editor"].mergeCurrentCharFormat(fmt)
+                else:
+                    self.guard(lambda:self.update_box(b,b["rect"]))
     def update_box(self,b,rect):
         style=dict(self.style_data)
         self.mutate(lambda d:put_box(d[self.index],rect,b["text"],style,b["id"]))
@@ -425,6 +518,14 @@ class RibbonEditor(AdvancedEditor):
         self.draw_selection()
     def apply_selection(self,coords):
         mode=self.mode.currentText()
+        if mode=="数式を追加":
+            self.require()
+            p,a,b,r,bounds=self.selection_points(coords)
+            if not bounds.contains(a):return
+            if r.width<15 or r.height<15:
+                r=pdf.Rect(a.x,a.y,min(bounds.x1,a.x+240),min(bounds.y1,a.y+65))
+            self.edit_equation({"kind":"box","rect":r,"text":"","style":{**DEFAULT,"size":18,"equation":True,"align":1},"id":None})
+            return
         if mode not in ("文章編集","テキストボックス","オブジェクト選択"):
             return super().apply_selection(coords)
         self.require()
@@ -449,7 +550,7 @@ class RibbonEditor(AdvancedEditor):
                 return
         if not bounds.contains(a):return
         if mode=="テキストボックス" and distance>3:
-            self.begin_draft({"kind":"box","rect":r,"text":"","style":dict(self.style_data),"id":None})
+            self.begin_draft({"kind":"box","rect":r,"text":"","style":self.new_text_style(),"id":None})
             return
         found=box_at(p,a)
         if found:
@@ -459,7 +560,7 @@ class RibbonEditor(AdvancedEditor):
         self.clear_overlay()
         if mode=="テキストボックス":
             rr=pdf.Rect(a.x,a.y,min(bounds.x1,a.x+220),min(bounds.y1,a.y+85))
-            self.begin_draft({"kind":"box","rect":rr,"text":"","style":dict(self.style_data),"id":None})
+            self.begin_draft({"kind":"box","rect":rr,"text":"","style":self.new_text_style(),"id":None})
         elif mode=="文章編集":
             item=paragraph_at(p,a)
             if item:
@@ -484,7 +585,24 @@ class RibbonEditor(AdvancedEditor):
         if not b:return
         self.selected_id=None
         self.mutate(lambda d:delete_box(d[self.index],b["id"]))
+    def new_text_style(self):
+        return {k:v for k,v in self.style_data.items() if k not in ("rich_html","equation")}
+    def edit_equation(self,item):
+        dlg=EquationDialog(self,item["text"],item["style"]["size"],item["style"]["color"])
+        if dlg.exec()!=dlg.DialogCode.Accepted:return
+        style={**item["style"],"size":dlg.size.value(),"equation":True}
+        style.pop("rich_html",None)
+        result=self.session.edit(self.index,lambda d:put_box(d[self.index],item["rect"],dlg.source.toPlainText(),style,item.get("id")))
+        self.selected_id=result
+        self.selection_page=self.index
+        self.dirty=True
+        self.matches=[]
+        self.set_tool("オブジェクト選択")
+        self.refresh()
     def begin_draft(self,item):
+        if item["style"].get("equation"):
+            self.edit_equation(item)
+            return
         if self.draft is not None:return
         self.clear_overlay()
         r=pdf.Rect(item["rect"])
@@ -492,9 +610,26 @@ class RibbonEditor(AdvancedEditor):
             raise ValueError("編集範囲が小さすぎます。")
         self.set_style(item["style"])
         self.tabs.setCurrentIndex(1)
-        editor=InlineEditor()
-        editor.setPlainText(item["text"])
-        editor.setStyleSheet("QPlainTextEdit { background: rgba(255,255,255,245); border:2px solid #1463d7; padding:3px; selection-background-color:#b7d3ff; color:#162235; }")
+        editor=RichEditor()
+        f=QFont(self.qt_family())
+        f.setPointSizeF(self.style_data["size"])
+        f.setBold(self.style_data["bold"])
+        f.setItalic(self.style_data["italic"])
+        editor.document().setDefaultFont(f)
+        editor.setFont(f)
+        if item["style"].get("rich_html"):
+            editor.setHtml(item["style"]["rich_html"])
+        else:
+            editor.setTextColor(QColor.fromRgbF(*self.style_data["color"]))
+            editor.setPlainText(item["text"])
+            editor.selectAll()
+            fmt=QTextCharFormat()
+            fmt.setFont(f)
+            fmt.setForeground(QColor.fromRgbF(*self.style_data["color"]))
+            editor.mergeCurrentCharFormat(fmt)
+            editor.setAlignment([Qt.AlignmentFlag.AlignLeft,Qt.AlignmentFlag.AlignHCenter,Qt.AlignmentFlag.AlignRight][self.style_data["align"]])
+        editor.currentCharFormatChanged.connect(self.sync_character)
+        editor.setStyleSheet("QTextEdit { background: rgba(255,255,255,245); border:2px solid #1463d7; padding:3px; selection-background-color:#b7d3ff; color:#162235; }")
         editor.apply_requested.connect(self.commit_draft)
         editor.cancel_requested.connect(self.cancel_draft)
         proxy=self.canvas.scene().addWidget(editor)
@@ -516,7 +651,6 @@ class RibbonEditor(AdvancedEditor):
         self.box_height.setValue(max(10,round(r.height)))
         self._setting_style=False
         self.position_draft()
-        self.preview_font()
         editor.setFocus()
         cursor=editor.textCursor()
         from PySide6.QtGui import QTextCursor
@@ -527,22 +661,16 @@ class RibbonEditor(AdvancedEditor):
         if d is None:return
         r=self.scene_rect(d["rect"])
         d["proxy"].setPos(r.topLeft())
-        d["editor"].setFixedSize(max(65,round(r.width())),max(42,round(r.height())))
+        dpi=d["editor"].logicalDpiX()
+        scale=r.width()/max(1,d["rect"].width)*72/max(1,dpi)
+        d["proxy"].setScale(scale)
+        d["editor"].setFixedSize(max(65,round(r.width()/scale)),max(42,round(r.height()/scale)))
         self.canvas.ensureVisible(d["proxy"],20,20)
+    def qt_family(self):
+        return {"自動":"Yu Gothic","游ゴシック":"Yu Gothic","メイリオ":"Meiryo","ＭＳ ゴシック":"MS Gothic","Helvetica":"Arial","Times":"Times New Roman","Courier":"Consolas"}.get(self.style_data["family"],"Yu Gothic")
     def preview_font(self):
-        d=self.draft
-        if d is None:return
-        r=self.scene_rect(d["rect"])
-        scale=r.width()/max(1,d["rect"].width)
-        fam={"自動":"Yu Gothic","游ゴシック":"Yu Gothic","メイリオ":"Meiryo","ＭＳ ゴシック":"MS Gothic","Helvetica":"Arial","Times":"Times New Roman","Courier":"Consolas"}.get(self.style_data["family"],"Yu Gothic")
-        f=QFont(fam)
-        f.setPixelSize(max(6,round(self.style_data["size"]*scale)))
-        f.setBold(self.style_data["bold"])
-        # The built-in CJK PDF fonts do not have italic variants.
-        f.setItalic(self.style_data["italic"] and not any(ord(c)>255 for c in d["editor"].toPlainText()))
-        d["editor"].setFont(f)
-        color=QColor.fromRgbF(*self.style_data["color"]).name()
-        d["editor"].setStyleSheet("QPlainTextEdit { background:white; border:2px solid #1463d7; padding:3px; color:"+color+"; }")
+        # Font sizes are kept in PDF points; proxy scaling handles zoom.
+        pass
     def resize_draft(self,*args):
         if self._setting_style or self.draft is None:return
         d=self.draft
@@ -576,6 +704,8 @@ class RibbonEditor(AdvancedEditor):
         text=d["editor"].toPlainText()
         rect=d["rect"]
         style=dict(self.style_data)
+        style.pop("equation",None)
+        style["rich_html"]=d["editor"].document().toHtml()
         # Validate + mutate before closing the editor; failures preserve typing.
         try:
             if item["kind"]=="box":
@@ -588,15 +718,20 @@ class RibbonEditor(AdvancedEditor):
                 if text==item["text"] and style==item["style"] and rect==item["rect"]:
                     self.cancel_draft()
                     return
-                self.session.edit(self.index,lambda doc:replace_paragraph(doc[self.index],item,rect,text,style))
-                self.selected_id=None
+                def replace(doc):
+                    pg=doc[self.index]
+                    # Remove the original glyphs; persist the rich replacement as an editable object.
+                    replace_paragraph(pg,item,rect,"",{**DEFAULT})
+                    return put_box(pg,rect,text,style) if text.strip() else None
+                self.selected_id=self.session.edit(self.index,replace)
+                self.selection_page=self.index
         except Exception as e:
             QMessageBox.warning(self,"編集内容を確認",str(e))
             return
         self.dirty=True
         self.matches=[]
         self.end_draft()
-        if item["kind"]=="box":
+        if self.selected_id:
             self.set_tool("オブジェクト選択")
         self.refresh()
     def closeEvent(self,e):
