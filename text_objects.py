@@ -107,11 +107,14 @@ def put_box(page, rect, text, style=None, box_id=None):
         doc.xref_set_key(page.xref,"Contents","["+" ".join(f"{x} 0 R" for x in old)+"]")
         doc.xref_set_key(xref,"AP/N",f"{appearance} 0 R")
         # Remove the unused painting resource so previous edits are not retained.
-        typ,resources=doc.xref_get_key(page.xref,"Resources/XObject")
-        if typ=="dict":
-            for name in added:
-                resources=re.sub(r"/"+re.escape(name)+r"\s+\d+\s+\d+\s+R","",resources)
-            doc.xref_set_key(page.xref,"Resources/XObject",resources)
+        rt,rr=doc.xref_get_key(page.xref,"Resources")
+        if rt=="xref":
+            resource_xref=int(rr.split()[0])
+            typ,resources=doc.xref_get_key(resource_xref,"XObject")
+            if typ=="dict":
+                for name in added:
+                    resources=re.sub(r"/"+re.escape(name)+r"\s+\d+\s+\d+\s+R","",resources)
+                doc.xref_set_key(resource_xref,"XObject",resources)
         doc.xref_set_key(xref,"Contents",pdf.get_pdf_str(text))
         doc.xref_set_key(xref,"Subj",pdf.get_pdf_str("PDFediting Text Box"))
         doc.xref_set_key(xref,KEY,pdf.get_pdf_str(json.dumps({"id":box_id,"style":style},ensure_ascii=False)))
