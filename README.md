@@ -117,3 +117,19 @@ v1.0のPDFコアは同等コードを用いて複数行編集、回転0/90/180/2
 
 ### EXE化（任意）
 build.bat を実行すると PyInstaller を導入して dist/PDFediting/PDFediting.exe を作成する構成です。実行ファイルのビルド・動作はWindowsで別途確認が必要です。OCR言語データ、Office/LibreOfficeは別途設定してください。配布は依存ライブラリのライセンス条件に従ってください。
+
+
+## v1.1: Word数式・文字単位の書式・リボン折りたたみ
+
+- Ctrl+B/I/U、Ctrl+=（下付き）、Ctrl+Shift+=（上付き）、Ctrl+L/E/R/J、Ctrl+Space、Ctrl+F1、Alt+= に対応。文章編集時の書式は選択範囲に適用します。
+- リボンは右上のボタン、Ctrl+F1、タブのダブルクリックで切り替え。Alt+= は独立数式オブジェクトの挿入モードです。
+- 独自数式エディターは分数、根号、上下付き、積分、総和などをサポート。LaTeX/UnicodeMathの一部を使用できます。Wordをインストール済みの場合は別ウィンドウで純正Word数式エディターを利用し、OMMLとベクターPDFを保存できます。Wordそのものの完全な内蔵ではありません。
+- 文字単位の書式を保持するため、編集済み段落は元の文字を削除したうえで編集可能なPDF注釈に置き換えます。印刷時は注釈を含めて印刷してください。他社PDFソフトで再保存すると編集情報が失われる場合があります。
+
+### Windowsデスクトップ版
+
+1. `build.bat` を実行して `dist\\PDFediting\\PDFediting.exe` を生成します。
+2. `install.bat` を実行すると現在のWindowsユーザー用にインストールし、デスクトップとスタートメニューにショートカットを作成します。
+3. EXEだけを移動せず、dist/PDFediting の全ファイルを保持してください。ビルド後の起動には別途Pythonは不要です。
+
+GitHub Actions の Windows desktop build も使用可能です。成功した実行の Artifacts から PDFediting-Windows-x64 を取得し、展開して install.bat を実行できます。EXEの生成および動作確認はWindowsビルド成功後に確定します。
