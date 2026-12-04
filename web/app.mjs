@@ -1,4 +1,4 @@
-import {clone,uid,esc,safeHTML,hydrate,serialize,textFrom,base64,unbase64,download,openSource,renderPage,getLines,compose,imageOfPage,encryptPDF} from "./engine.mjs";
+import {clone,uid,esc,safeHTML,hydrate,serialize,textFrom,base64,unbase64,download,openSource,renderPage,getLines,compose,imageOfPage,encryptPDF,ensureLib,ensureMath} from "./engine.mjs?v=122";
 const $=id=>document.getElementById(id), layer=$("layer"), sheet=$("sheet"), workspace=$("workspace");
 const sources=new Map();
 let pages=[],index=0,scale=1.2,mode="edit",selected=null,activeBody=null,activeMath=null,caret=null,history=[],future=[],name="document",busy=false,draw=null,lines=[],renderToken=0,thumbToken=0,dirty=false,continuous=false;
@@ -23,7 +23,7 @@ async function loadFiles(files,append=false){if(!files.length)return;if(!append&
   if(append&&pages.length){snapshot();pages.splice(index+1,0,...list);index++;}else{pages=list;index=0;history=[];future=[];dirty=false;name=files[0].name.replace(/\.pdf$/i,"");}
   $("filename").textContent=name+".pdf";selected=null;activeBody=null;activeMath=null;caret=null;await showPage(true);setMode("edit");
 }
-async function blankSource(w=595.28,h=841.89){const d=await PDFLib.PDFDocument.create();d.addPage([w,h]);return addSource(await d.save());}
+async function blankSource(w=595.28,h=841.89){const PDFLib=await ensureLib(),d=await PDFLib.PDFDocument.create();d.addPage([w,h]);return addSource(await d.save());}
 async function newDoc(){if(dirty&&!confirm("未保存の編集データを破棄しますか？"))return;pages=await blankSource();index=0;history=[];future=[];dirty=false;name="新規PDF";$("filename").textContent=name;selected=null;activeBody=null;activeMath=null;caret=null;await showPage(true);setMode("edit");}
 async function showPage(thumbs=false){if(!pg())return;const token=++renderToken,p=pg();continuous=false;$("continuous").hidden=true;$("welcome").hidden=true;sheet.hidden=false;selected=null;activeBody=null;activeMath=null;caret=null;
   const source=sources.get(p.source);
@@ -120,8 +120,9 @@ let pendingImage=null;
 $("image").onchange=async()=>{const f=$("image").files[0];$("image").value="";if(!f||!pendingImage)return;const reader=new FileReader();reader.onload=()=>{const p=pages.find(p=>p.id===pendingImage.page);if(p){pendingImage.object.src=reader.result;p.objects.push(pendingImage.object);if(p===pg()){selected=pendingImage.object.id;mode="select";drawObjects();}}pendingImage=null;};reader.readAsDataURL(f);};
 document.addEventListener("selectionchange",()=>{const s=getSelection();if(!s?.rangeCount)return;const r=s.getRangeAt(0),n=r.commonAncestorContainer.nodeType===1?r.commonAncestorContainer:r.commonAncestorContainer.parentElement;const b=n?.closest(".body");if(b&&layer.contains(b)){activeBody=b;caret=r.cloneRange();}});
 function restoreCaret(){if(!activeBody?.isConnected){const o=obj();if(!o||!["text","note"].includes(o.type))return false;activeBody=layer.querySelector('[data-id="'+o.id+'"] .body');}activeBody.contentEditable="true";activeBody.focus();if(caret&&activeBody.contains(caret.commonAncestorContainer)){const s=getSelection();s.removeAllRanges();s.addRange(caret);}else{const r=document.createRange();r.selectNodeContents(activeBody);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);}return true;}
-function insertEquation(template=""){
+async function insertEquation(template=""){
   requireDoc();
+  await ensureMath();
   if(activeMath?.isConnected&&activeMath.closest(".object")?.dataset.id===selected){activeMath.focus();if(template){snapshot();activeMath.insert(template,{selectionMode:"placeholder"});}saveBody();return;}
   if(!restoreCaret()){hint("テキストボックス内の数式を入れたい位置をクリックして Alt+= を押してください。");return;}
   snapshot();const s=getSelection(),range=s.rangeCount?s.getRangeAt(0):null;if(!range||!activeBody.contains(range.commonAncestorContainer))return;
@@ -140,7 +141,7 @@ document.querySelectorAll("[data-format]").forEach(b=>b.onclick=()=>format(b.dat
 $("font").onchange=()=>{if(activeBody)format("fontName",$("font").value);else if(obj()){snapshot();obj().font=$("font").value;drawObjects();}};
 $("size").onchange=()=>{const n=Math.max(4,Math.min(144,+$("size").value||12));if(restoreCaret()){const s=getSelection();if(s.rangeCount&&!s.isCollapsed){document.execCommand("fontSize",false,"7");activeBody.querySelectorAll('font[size="7"]').forEach(f=>{f.removeAttribute("size");f.style.fontSize=n+"px";});saveBody();}else if(obj()){snapshot();obj().size=n;geom(activeBody.closest(".object"),obj());}}};
 $("color").onchange=()=>{if(activeBody)format("foreColor",$("color").value);else if(obj()){snapshot();obj().color=$("color").value;drawObjects();}};
-async function rotate(){requireDoc();snapshot();const p=pg(),src=sources.get(p.source),d=await PDFLib.PDFDocument.create(),original=await PDFLib.PDFDocument.load(src.bytes),[page]=await d.copyPages(original,[p.num]);d.addPage(page);page.setRotation(PDFLib.degrees((page.getRotation().angle+90)%360));const [n]=await addSource(await d.save());const h=p.h;for(const o of p.objects){const cx=o.x+o.w/2,cy=o.y+o.h/2;o.x=h-cy-o.w/2;o.y=cx-o.h/2;o.angle=(o.angle||0)+90;}const rot=r=>[h-r[1]-r[3],r[0],r[3],r[2]];p.redactions.forEach(r=>r.rect=rot(r.rect));if(p.crop)p.crop=rot(p.crop);p.source=n.source;p.num=0;p.w=n.w;p.h=n.h;await showPage(true);}
+async function rotate(){requireDoc();const PDFLib=await ensureLib();snapshot();const p=pg(),src=sources.get(p.source),d=await PDFLib.PDFDocument.create(),original=await PDFLib.PDFDocument.load(src.bytes),[page]=await d.copyPages(original,[p.num]);d.addPage(page);page.setRotation(PDFLib.degrees((page.getRotation().angle+90)%360));const [n]=await addSource(await d.save());const h=p.h;for(const o of p.objects){const cx=o.x+o.w/2,cy=o.y+o.h/2;o.x=h-cy-o.w/2;o.y=cx-o.h/2;o.angle=(o.angle||0)+90;}const rot=r=>[h-r[1]-r[3],r[0],r[3],r[2]];p.redactions.forEach(r=>r.rect=rot(r.rect));if(p.crop)p.crop=rot(p.crop);p.source=n.source;p.num=0;p.w=n.w;p.h=n.h;await showPage(true);}
 async function exportPDF(subset=pages,password=null){requireDoc();syncAll();const bytes=await compose(sources,subset);const result=password?await encryptPDF(bytes,password):bytes;download(result,name+(subset.length===pages.length?"_edited":"_extract")+".pdf","application/pdf");status("PDFを保存しました。編集情報を残す場合は編集データも保存してください。");}
 async function saveProject(){requireDoc();syncAll();const used=[...new Set(pages.map(p=>p.source))];const data={version:1,name,pages,sources:used.map(id=>({id,bytes:base64(sources.get(id).bytes)}))};download(JSON.stringify(data),name+".pdfedit","application/json");dirty=false;}
 async function openProject(file){if(dirty&&!confirm("未保存の編集データを破棄しますか？"))return;const data=JSON.parse(await file.text());if(data.version!==1||!Array.isArray(data.pages)||!data.pages.length||!Array.isArray(data.sources))throw Error("編集データの形式が不正です。");
@@ -171,7 +172,7 @@ const actions={
 };
 async function zoom(n){requireDoc();syncAll();scale=Math.max(.25,Math.min(3,n));await showPage();}
 async function movePage(delta){requireDoc();const i=index+delta;if(i<0||i>=pages.length)return;snapshot();[pages[index],pages[i]]=[pages[i],pages[index]];index=i;await showPage(true);}
-async function run(fn){if(busy)return;try{busy=true;await fn();}catch(e){console.error(e);hint("エラー："+(e.message||e));}finally{busy=false;}}
+async function run(fn){if(busy)return;try{busy=true;await fn();}catch(e){console.error(e);hint("エラー："+(e.message||e));status("操作に失敗しました。上部のエラーを確認してください。");}finally{busy=false;}}
 document.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>run(()=>actions[b.dataset.act]?.()));
 document.addEventListener("keydown",e=>{
   const k=e.key.toLowerCase(),inMath=e.composedPath().some(n=>n.tagName==="MATH-FIELD"),editable=e.composedPath().some(n=>n.classList?.contains("body")&&n.isContentEditable),ctrl=e.ctrlKey||e.metaKey;
@@ -193,7 +194,9 @@ document.addEventListener("keydown",e=>{
 workspace.ondragover=e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();};
 workspace.ondrop=e=>{if(e.dataTransfer.files.length){e.preventDefault();run(()=>loadFiles([...e.dataTransfer.files]));}};
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue="";}});
-status("準備完了");
 setMode("edit");
+status("準備完了 · v1.2.2");
+// Stable startup marker for diagnostics; independent of external CDNs.
+document.documentElement.dataset.editorReady="true";
 export {actions,allText,run,pg,pages,sources,compose,download,name,snapshot,showPage,requireDoc,syncAll,addSource,base};
-import("./conversions.mjs").then(m=>m.install({actions,allText,pg,getPages:()=>pages,sources,compose,download,getName:()=>name,snapshot,showPage,requireDoc,syncAll,addSource,base,hint,status})).catch(e=>hint("追加変換機能の読み込みに失敗："+e.message));
+import("./conversions.mjs?v=122").then(m=>m.install({actions,allText,pg,getPages:()=>pages,sources,compose,download,getName:()=>name,snapshot,showPage,requireDoc,syncAll,addSource,base,hint,status})).catch(e=>hint("追加変換機能の読み込みに失敗："+e.message));
