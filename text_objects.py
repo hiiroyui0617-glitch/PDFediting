@@ -2,6 +2,7 @@
 import json
 import uuid
 import os
+import re
 from pathlib import Path
 import pymupdf as pdf
 
@@ -100,9 +101,17 @@ def put_box(page, rect, text, style=None, box_id=None):
         # the temporary page painting command (only the annotation displays it).
         page.wrap_contents()
         old=page.get_contents()
+        before_names={name for _,name,invoker,_ in page.get_xobjects() if invoker==0}
         appearance=page.show_pdf_page(rect,source,0,keep_proportion=False)
+        added=[name for _,name,invoker,_ in page.get_xobjects() if invoker==0 and name not in before_names]
         doc.xref_set_key(page.xref,"Contents","["+" ".join(f"{x} 0 R" for x in old)+"]")
         doc.xref_set_key(xref,"AP/N",f"{appearance} 0 R")
+        # Remove the unused painting resource so previous edits are not retained.
+        typ,resources=doc.xref_get_key(page.xref,"Resources/XObject")
+        if typ=="dict":
+            for name in added:
+                resources=re.sub(r"/"+re.escape(name)+r"\s+\d+\s+\d+\s+R","",resources)
+            doc.xref_set_key(page.xref,"Resources/XObject",resources)
         doc.xref_set_key(xref,"Contents",pdf.get_pdf_str(text))
         doc.xref_set_key(xref,"Subj",pdf.get_pdf_str("PDFediting Text Box"))
         doc.xref_set_key(xref,KEY,pdf.get_pdf_str(json.dumps({"id":box_id,"style":style},ensure_ascii=False)))
