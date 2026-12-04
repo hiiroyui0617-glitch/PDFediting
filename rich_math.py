@@ -1,5 +1,6 @@
 """Rich text and editable vector equation rendering for PDFediting."""
 import io
+import base64
 import json
 import re
 import pymupdf as pdf
@@ -67,7 +68,11 @@ def equation_pdf(source,size=18,color=(0,0,0)):
 def paint_special(page,rect,text,style):
     """Return True if a special text representation was drawn."""
     if style.get("equation"):
-        data=equation_pdf(text,style["size"],style["color"])
+        native=style.get("native_math")
+        if native:
+            data=base64.b64decode(native["pdf"],validate=True)
+        else:
+            data=equation_pdf(text,style["size"],style["color"])
         with pdf.open(stream=data,filetype="pdf") as src:
             target=pdf.Rect(rect)+(3,3,-3,-3)
             if target.is_empty:
