@@ -94,10 +94,9 @@ class AdvancedEditor(Editor):
     def __init__(self):
         self.fontfile=None
         self.thumb_pending=[]
-        self.thumb_timer=QTimer()
         self.reorder_pending=False
         super().__init__()
-        self.thumb_timer.setParent(self)
+        self.thumb_timer=QTimer(self)
         self.thumb_timer.timeout.connect(self.next_thumb)
         self.pages.setIconSize(QSize(112,145))
         self.pages.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
@@ -105,6 +104,8 @@ class AdvancedEditor(Editor):
         self.pages.setDragEnabled(True)
         self.pages.setAcceptDrops(True)
         self.pages.model().rowsMoved.connect(self.queue_reorder)
+        self.pages.model().rowsInserted.connect(self.queue_reorder)
+        self.pages.model().rowsRemoved.connect(self.queue_reorder)
         self.setWindowTitle("PDFediting v0.4")
     def build_actions(self):
         super().build_actions()
@@ -152,7 +153,7 @@ class AdvancedEditor(Editor):
         except Exception:
             pass
     def queue_reorder(self,*args):
-        if not self.reorder_pending:
+        if not self.reorder_pending and not self.pages.signalsBlocked():
             self.reorder_pending=True
             QTimer.singleShot(0,self.reorder)
     def reorder(self):
@@ -160,7 +161,7 @@ class AdvancedEditor(Editor):
         if not self.session:
             return
         order=[self.pages.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.pages.count())]
-        if len(order)!=self.doc.page_count or sorted(order)!=list(range(self.doc.page_count)):
+        if len(order)!=self.doc.page_count or set(order)!=set(range(self.doc.page_count)):
             self.refresh()
             return
         if order!=list(range(len(order))):
@@ -217,7 +218,7 @@ class AdvancedEditor(Editor):
             size=None
             color=None
             if mode=="文字を移動":
-                if (b-a).norm()<1:
+                if ((b.x-a.x)**2+(b.y-a.y)**2)**.5<1:
                     raise ValueError("文字から移動先へドラッグしてください。")
                 origin=pdf.Point(s["origin"])+(b-a)
             elif mode=="文字サイズ・書式変更":
@@ -235,9 +236,9 @@ class AdvancedEditor(Editor):
             replacement=None
             if mode=="画像を移動":
                 delta=b-a
-                if delta.norm()<1:
+                if (delta.x**2+delta.y**2)**.5<1:
                     raise ValueError("画像から移動先へドラッグしてください。")
-                dest=old+pdf.Rect(delta.x,delta.y,delta.x,delta.y)
+                dest=pdf.Rect(old.x0+delta.x,old.y0+delta.y,old.x1+delta.x,old.y1+delta.y)
             elif mode=="画像サイズ変更":
                 percent,ok=QInputDialog.getInt(self,"画像サイズ","拡大率 (%)",100,5,500)
                 if not ok:return
