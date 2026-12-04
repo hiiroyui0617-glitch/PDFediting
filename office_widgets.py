@@ -59,6 +59,8 @@ class RichEditor(QTextEdit):
         shift=bool(mods&Qt.KeyboardModifier.ShiftModifier)
         if k==Qt.Key.Key_Escape:
             self.cancel_requested.emit()
+        elif mods&Qt.KeyboardModifier.AltModifier and k==Qt.Key.Key_Equal:
+            self.equation_requested.emit()
         elif ctrl and k in (Qt.Key.Key_Return,Qt.Key.Key_Enter):
             self.apply_requested.emit()
         elif ctrl and k in (Qt.Key.Key_B,Qt.Key.Key_I,Qt.Key.Key_U):
