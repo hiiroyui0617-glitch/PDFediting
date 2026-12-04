@@ -1,5 +1,6 @@
 import * as pdfjs from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs";
-import {convertLatexToMarkup} from "https://cdn.jsdelivr.net/npm/mathlive@0.104.0/+esm";
+import {convertLatexToMarkup,MathfieldElement} from "https://cdn.jsdelivr.net/npm/mathlive@0.104.2/mathlive.mjs";
+MathfieldElement.fontsDirectory="https://cdn.jsdelivr.net/npm/mathlive@0.104.2/fonts";
 pdfjs.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs";
 export const clone=x=>JSON.parse(JSON.stringify(x));
 export const uid=()=>crypto.randomUUID();
@@ -85,7 +86,7 @@ export async function getLines(source,page){
 export async function makeOverlay(obj){
   const c=document.createElement("div");
   c.className="export-body";
-  Object.assign(c.style,{position:"fixed",left:"-10000px",top:"0",width:obj.w+"px",height:obj.h+"px",background:obj.fill||"transparent",border:obj.bw?obj.bw+"px solid "+obj.border:"none",fontFamily:obj.font,fontSize:obj.size+"px",color:obj.color});
+  Object.assign(c.style,{position:"absolute",left:"0",top:"0",zIndex:"-100",pointerEvents:"none",width:obj.w+"px",height:obj.h+"px",background:obj.fill||"transparent",border:obj.bw?obj.bw+"px solid "+obj.border:"none",fontFamily:obj.font,fontSize:obj.size+"px",color:obj.color});
   if(obj.type==="image"){
     const img=document.createElement("img");img.src=obj.src;img.style.cssText="width:100%;height:100%;object-fit:contain;display:block";c.append(img);
   }else if(obj.type==="line"){
@@ -103,7 +104,7 @@ export async function makeOverlay(obj){
     await document.fonts.ready;
     await Promise.all([...c.querySelectorAll("img")].map(i=>i.decode()));
     if(c.scrollHeight>c.clientHeight+2&&["text","note"].includes(obj.type))throw Error("テキストボックスの高さが不足しています。枠を広げてください。");
-    const canvas=await html2canvas(c,{backgroundColor:null,scale:Math.min(3,4500/Math.max(obj.w,obj.h)),logging:false,useCORS:false});
+    const canvas=await html2canvas(c,{backgroundColor:null,scale:Math.min(3,4500/Math.max(obj.w,obj.h)),logging:false,useCORS:false,scrollX:0,scrollY:0});
     return canvas.toDataURL("image/png");
   }finally{c.remove();}
 }
@@ -113,7 +114,7 @@ export async function applyRedactions(bytes,pg,regions){
   if(!regions.length)return bytes;
   const m=await mu(),doc=m.Document.openDocument(bytes,"application/pdf");
   try{
-    if(doc.needsPassword())throw Error("暗号化PDFの内容削除はWindows版を使用してください。");
+    if(typeof doc.needsPassword==="function"&&doc.needsPassword())throw Error("暗号化PDFの内容削除はWindows版を使用してください。");
     const p=doc.loadPage(pg);
     try{
       if(typeof p.applyRedactions!=="function")throw Error("墨消しエンジンが利用できません。");
