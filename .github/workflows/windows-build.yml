@@ -7,6 +7,8 @@ on:
       - '**.py'
       - 'requirements.txt'
       - 'build.bat'
+      - 'install.bat'
+      - 'install.ps1'
       - '.github/workflows/windows-build.yml'
 permissions:
   contents: read
@@ -26,6 +28,7 @@ jobs:
       - name: Compile Python
         run: python -m compileall -q app.py advanced_app.py ribbon_app.py text_objects.py rich_math.py office_widgets.py conversion.py
       - name: Regression tests
+        timeout-minutes: 8
         run: python -m unittest -v test_engine test_advanced test_ribbon test_office_widgets
       - name: Build Windows EXE
         run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name PDFediting --collect-all pymupdf --collect-all pdf2docx --collect-all cv2 --hidden-import win32com.client --hidden-import openpyxl --hidden-import docx --hidden-import pptx --hidden-import matplotlib.mathtext ribbon_app.py
@@ -34,6 +37,9 @@ jobs:
         run: |
           $p = Start-Process -FilePath "dist/PDFediting/PDFediting.exe" -ArgumentList "--self-test" -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "PDFediting self-test failed: $($p.ExitCode)" }
+      - name: Include desktop installer
+        shell: pwsh
+        run: Copy-Item install.bat,install.ps1 -Destination dist/PDFediting/
       - uses: actions/upload-artifact@v4
         with:
           name: PDFediting-Windows-x64
