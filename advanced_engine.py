@@ -114,21 +114,18 @@ def equation_png(expression, size, color):
     if not expr.startswith("$"):
         expr="$"+expr+"$"
     math_to_image(expr,out,prop=FontProperties(size=size),dpi=300,format="png",
-                  color=color)
+                  color=(0,0,0))
     # Make white background transparent, retaining antialiased glyphs.
     from PIL import Image
     import numpy as np
     im=Image.open(out).convert("RGBA")
     arr=np.array(im)
-    rgb=np.array([round(v*255) for v in color],dtype=float)
-    bg=255-rgb
-    if max(bg)>0:
-        channel=int(np.argmax(bg))
-        alpha=np.clip((255-arr[:,:,channel].astype(float))/bg[channel],0,1)
-        if np.any(arr[:,:,3]<255):
-            alpha=arr[:,:,3]/255.0
-        arr[:,:,:3]=rgb.astype("uint8")
-        arr[:,:,3]=(alpha*255).astype("uint8")
+    rgb=np.array([round(v*255) for v in color],dtype="uint8")
+    alpha=255-arr[:,:,0]
+    if np.any(arr[:,:,3]<255):
+        alpha=arr[:,:,3].copy()
+    arr[:,:,:3]=rgb
+    arr[:,:,3]=alpha
     buf=io.BytesIO()
     Image.fromarray(arr).save(buf,format="PNG")
     return buf.getvalue()
