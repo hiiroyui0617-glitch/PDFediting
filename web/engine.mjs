@@ -64,13 +64,13 @@ export async function getLines(source,page){
     if(!item.str?.trim())continue;
     const t=pdfjs.Util.transform(v.transform,item.transform);
     if(Math.abs(t[1])>Math.abs(t[0])*.15||Math.abs(t[2])>Math.abs(t[3])*.15)continue;
-    const h=Math.hypot(t[2],t[3]),x=t[4],y=t[5]-h*.84,w=Math.max(1,item.width);
+    const h=Math.hypot(t[2],t[3]),x=t[4],y=t[5]-h*.88,w=Math.max(1,item.width);
     if(!Number.isFinite(h)||h<1)continue;
     const l=lines.at(-1);
     if(l&&Math.abs(l.y-y)<h*.35&&x>=l.x-1&&x-l.x-l.w<h*2){
       const gap=x-(l.x+l.w);l.text+=(gap>h*.18?" ":"")+item.str;l.w=Math.max(l.w,x+w-l.x);l.h=Math.max(l.h,h);
-      l.rects.push([x,y,w,h]);
-    }else lines.push({x,y,w,h,text:item.str,rects:[[x,y,w,h]],size:h});
+      l.rects.push([x,y,w,h*1.12]);
+    }else lines.push({x,y,w,h,text:item.str,rects:[[x,y,w,h*1.12]],size:h});
   }
   // Conservative paragraph grouping: consecutive similarly aligned lines.
   const blocks=[];
@@ -125,7 +125,10 @@ export async function applyRedactions(bytes,pg,regions){
           annot.update();
           // For text editing remove glyphs only; for actual redaction remove image pixels and touched vectors.
           if(typeof annot.applyRedaction==="function")annot.applyRedaction(region.black,region.black?2:0,region.black?2:0,0);
-          else p.applyRedactions(region.black,region.black?2:0,region.black?2:0,0);
+          else {
+            if(p.getAnnotations().filter(a=>a.getType()==="Redact").length>1)throw Error("既存の墨消し注釈があるため、Windows版で処理してください。");
+            p.applyRedactions(region.black,region.black?2:0,region.black?2:0,0);
+          }
         }finally{annot.destroy();}
       }
       p.update();
@@ -160,6 +163,7 @@ export async function compose(sources,pages){
     const rotation=pdfPage.rotate;
     for(const o of pg.objects){
       if(o.type==="redact")continue;
+      if(o.type==="text"&&!textFrom(o.html).trim()&&!o.html.includes("data-latex")&&!o.bw&&!o.fill)continue;
       const image=await out.embedPng(await makeOverlay(o));
       // Object rotation is clockwise on screen; PDF coordinates are y-up.
       const rad=(o.angle||0)*Math.PI/180,cs=Math.cos(rad),sn=Math.sin(rad);
