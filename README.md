@@ -1,3 +1,27 @@
+# PDFediting 2.0 — デスクトップ / Web
+
+Adobe Acrobat とは無関係の独立したPDFワークスペースです。Adobeの有料機能やライセンス認証を流用せず、既存の無料ライブラリで実装しています。
+
+## Windows版（メイン利用推奨）
+- 既存のローカルcloneなら `git pull origin main` の後に `start.bat`。初回起動にはPython 3.11/3.12と依存関係のインストールが必要です。
+- EXEを使う場合は [Actions: Windows desktop build](https://github.com/hiiroyui0617-glitch/PDFediting/actions/workflows/windows-build.yml) の成功した2.0ビルドの Artifacts から PDFediting-Windows-x64 を取得して展開し、install.bat を実行します。ビルド成功前の成果物は使用できません。ローカルで build.bat を実行する方法もあります。
+- Windows 10/11の設定 → アプリ → 既定のアプリで .pdf を PDFediting に変更するか、PDFの右クリック → プログラムから開く → 別のプログラムを選択 → PDFediting.exe を指定します。インストーラーは既定のアプリを強制変更しません。
+- 従来UIは `start.bat --classic` または `PDFediting.exe --classic` で利用できます。
+
+## 2.0の変更
+- 左：用途別ツール（編集、注釈・フォーム、ページ整理、変換、スキャン、保護）。中央：PDF。右：ドラッグで並べ替え可能なページ一覧。
+- 上：開く、上書き保存、別名保存、元に戻す／やり直す、検索、印刷、ツール・ページ一覧表示切替。下：ページ番号、前後移動、拡大縮小、幅／全体フィット、連続閲覧。
+- PDFを開くと閲覧モード。文章編集またはテキストボックスを選択すると従来の書式リボンが利用できます。旧リボンの全ツールも引き続き利用できます。
+- Ctrl+Sは既存ファイルへのアトミック保存、Ctrl+Shift+Sは別名保存です。元ファイルを残したい場合は編集前にコピーを保存してください。保存で電子署名が無効になる場合があります。暗号化・権限は元の設定を厳密には継承しません。
+- Ctrl+PでWindowsの印刷ダイアログを開きます。印刷時はページの外観を最大300dpiで画像化するため、ベクター印刷と同じ品質ではありません。PDF出力そのものは元のベクターを保持する既存処理を使います。
+- Web版も左ツール・中央PDF・右サムネイル・書式パネル・下部ナビゲーションに変更。既存のMathLive数式編集や編集データ保存を維持しています。Pagesが有効なら従来の公開URLで利用できます。
+- Windows版のOCRはTesseract言語データ、Office→PDFはLibreOfficeまたは既存のOfficeが別途必要です。証明書による電子署名、XFA、完全な既存PDFの段落再配置、Acrobatと同等の変換品質は未対応です。
+
+## 検証
+WindowsのCIで既存回帰テストに加え `python workspace_app.py --self-test` を実行し、2ページのPDF読み込み、ページ移動、編集モード切替、回転、保存・再読込、Undo/Redo、数式描画を検査する設定に変更しました。Windows実機での印刷・全機能の確認は別途必要です。重要ファイルを用いる前にコピーで試してください。
+
+---
+
 # PDFediting Web v1.2 / Windows v1.1
 
 ## Web版の使い方（推奨）
