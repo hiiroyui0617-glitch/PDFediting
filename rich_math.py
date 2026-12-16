@@ -13,6 +13,61 @@ class SafeDocument(QTextDocument):
         # Never resolve remote or local resources from an imported PDF's HTML.
         return None
 
+def _portable_rich_pdf(rect, doc):
+    """Render Qt text fragments without loading HTML resources or OS fonts."""
+    from html import escape
+    from PySide6.QtGui import QTextCharFormat
+    body=[]
+    block=doc.begin()
+    while block.isValid():
+        align=block.blockFormat().alignment()
+        alignment=("center" if align & Qt.AlignmentFlag.AlignHCenter else
+                   "right" if align & Qt.AlignmentFlag.AlignRight else
+                   "justify" if align & Qt.AlignmentFlag.AlignJustify else "left")
+        spans=[]
+        it=block.begin()
+        while not it.atEnd():
+            fragment=it.fragment()
+            if fragment.isValid():
+                f=fragment.charFormat()
+                text=escape(fragment.text()).replace("\u2028","<br/>").replace("\n","<br/>")
+                size=f.fontPointSize()
+                if size<=0:
+                    size=doc.defaultFont().pointSizeF()
+                size=size if size>0 else 12
+                family=f.fontFamily() or doc.defaultFont().family()
+                low=family.lower()
+                face="monospace" if any(x in low for x in ("courier","consolas","mono")) else "serif" if any(x in low for x in ("times","serif","明朝")) and "sans" not in low else "sans-serif"
+                css=[f"font-size:{max(4,min(144,size))}pt",f"font-family:{face}"]
+                if f.fontWeight()>=600: css.append("font-weight:bold")
+                if f.fontItalic(): css.append("font-style:italic")
+                if f.fontUnderline(): css.append("text-decoration:underline")
+                elif f.fontStrikeOut(): css.append("text-decoration:line-through")
+                if f.foreground().style()!=Qt.BrushStyle.NoBrush:
+                    css.append("color:"+f.foreground().color().name())
+                v=f.verticalAlignment()
+                if v==QTextCharFormat.VerticalAlignment.AlignSubScript:
+                    text="<sub>"+text+"</sub>"
+                elif v==QTextCharFormat.VerticalAlignment.AlignSuperScript:
+                    text="<sup>"+text+"</sup>"
+                spans.append('<span style="'+";".join(css)+'">'+text+"</span>")
+            it+=1
+        body.append('<p style="margin:0; padding:0; text-align:'+alignment+';">'+("".join(spans) or "<br/>")+"</p>")
+        block=block.next()
+    with pdf.open() as result:
+        page=result.new_page(width=rect.width,height=rect.height)
+        target=pdf.Rect(3,3,rect.width-3,rect.height-3)
+        if target.is_empty:
+            raise ValueError("文章の枠が小さすぎます。")
+        spare,_=page.insert_htmlbox(target,"".join(body),
+            css="body { margin:0; padding:0; } p { white-space:pre-wrap; }",
+            scale_low=1)
+        if spare<0:
+            raise ValueError("文章が枠に収まりません。枠を広げてください。")
+        if doc.toPlainText().strip() and not page.get_text().strip():
+            raise ValueError("文字のPDF出力に失敗しました。")
+        return result.tobytes(garbage=4,deflate=True)
+
 def rich_pdf(rect,html):
     if not QApplication.instance():
         raise RuntimeError("リッチテキストの描画にはQtアプリが必要です。")
@@ -38,7 +93,18 @@ def rich_pdf(rect,html):
     finally:
         painter.end()
         buffer.close()
-    return bytes(data)
+    raw=bytes(data)
+    # Qt's PDF backend varies across versions and font drivers. If the
+    # result loses text, use a resource-free vector renderer instead.
+    expected="".join(doc.toPlainText().split())
+    try:
+        with pdf.open(stream=raw,filetype="pdf") as check:
+            actual="".join(check[0].get_text().split())
+        if not expected or (actual and expected==actual):
+            return raw
+    except Exception:
+        pass
+    return _portable_rich_pdf(rect,doc)
 
 def math_source(source):
     """Accept LaTeX and common Word-style linear shorthand."""
