@@ -89,6 +89,10 @@ def edit_image(page, item, dest, replacement=None):
     page.add_redact_annot(old,fill=False,cross_out=False)
     page.apply_redactions(images=2,graphics=0,text=1)
     page.insert_image(dest,stream=data,keep_proportion=True,overlay=True)
+    # get_image_info(xrefs=True) caches the pre-edit locations on a Page.
+    # Invalidate that cache so repeated selection sees the moved image.
+    if hasattr(page, "_image_info"):
+        page._image_info=None
 
 def stamp_pages(doc, indices, template, position, size, color, fontfile=None):
     for i in indices:
