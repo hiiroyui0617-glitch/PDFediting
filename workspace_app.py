@@ -1,6 +1,22 @@
 """PDFediting 2.0: independent PDF workspace for Windows."""
 import sys
+import os
+import tempfile
 from pathlib import Path
+
+# PyInstaller windowed executables have no console streams. Some PDF and
+# matplotlib backends still write diagnostics, so supply real streams.
+if sys.stdout is None or sys.stderr is None:
+    log_path=os.environ.get("PDFEDITING_LOG") or str(Path(tempfile.gettempdir())/"PDFediting.log")
+    log=open(log_path,"a",encoding="utf-8",buffering=1)
+    if sys.stdout is None:
+        sys.stdout=log
+    if sys.stderr is None:
+        sys.stderr=log
+if "--self-test" in sys.argv:
+    import faulthandler
+    faulthandler.enable()
+
 
 import pymupdf as pdf
 from PySide6.QtCore import Qt, QRectF, QSignalBlocker
@@ -408,6 +424,7 @@ def main():
         import traceback
         try:
             self_test(window)
+            print("PDFediting self-test passed", flush=True)
             return 0
         except Exception:
             traceback.print_exc()
