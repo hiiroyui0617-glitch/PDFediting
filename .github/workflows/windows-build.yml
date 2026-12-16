@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 35
     env:
       QT_QPA_PLATFORM: offscreen
+      PYTHONFAULTHANDLER: '1'
+      MPLBACKEND: Agg
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,11 +35,13 @@ jobs:
       - name: Workspace smoke test
         run: python workspace_app.py --self-test
       - name: Build Windows EXE
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name PDFediting --collect-all pymupdf --collect-all pdf2docx --collect-all cv2 --hidden-import win32com.client --hidden-import openpyxl --hidden-import docx --hidden-import pptx --hidden-import matplotlib.mathtext workspace_app.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name PDFediting --collect-all pymupdf --collect-all pdf2docx --collect-all cv2 --hidden-import win32com.client --hidden-import openpyxl --hidden-import docx --hidden-import pptx --hidden-import matplotlib.mathtext --hidden-import matplotlib.backends.backend_pdf --hidden-import matplotlib.backends.backend_agg --collect-data matplotlib workspace_app.py
       - name: Smoke test EXE
         shell: pwsh
         run: |
+          $env:PDFEDITING_LOG = Join-Path $env:RUNNER_TEMP "pdfediting-exe.log"
           $p = Start-Process -FilePath "dist/PDFediting/PDFediting.exe" -ArgumentList "--self-test" -PassThru -Wait
+          if (Test-Path $env:PDFEDITING_LOG) { Get-Content $env:PDFEDITING_LOG }
           if ($p.ExitCode -ne 0) { throw "PDFediting self-test failed: $($p.ExitCode)" }
       - name: Include desktop installer
         shell: pwsh
