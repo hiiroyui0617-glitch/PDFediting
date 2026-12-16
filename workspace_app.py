@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pymupdf as pdf
 from PySide6.QtCore import Qt, QRectF, QSignalBlocker
-from PySide6.QtGui import QAction, QKeySequence, QImage, QPainter
+from PySide6.QtGui import QAction, QKeySequence, QImage, QPainter, QColor
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog, QAbstractPrintDialog
 from PySide6.QtWidgets import (
     QApplication, QWidget, QFrame, QLabel, QPushButton, QToolButton,
@@ -193,8 +193,8 @@ class WorkspaceEditor(RibbonEditor):
         self._quick(quick, "新規", self.new_pdf)
         self._quick(quick, "検索", self.search)
         self._quick(quick, "印刷", self.print_document)
-        self._quick(quick, "ツール", rail.setHidden, toggle=rail)
-        self._quick(quick, "ページ一覧", self.pages.setHidden, toggle=self.pages)
+        self._quick(quick, "ツール", None, toggle=rail)
+        self._quick(quick, "ページ一覧", None, toggle=self.pages)
         # The existing save action opens Save As. Ctrl+S now does a real
         # atomic overwrite of the current file; Save As is still available.
         old_save = self.legacy_actions["保存"]
@@ -212,7 +212,7 @@ class WorkspaceEditor(RibbonEditor):
         if not self.ribbon_hidden:
             self.toggle_ribbon()
         self.ribbon_toggle.setText("書式・詳細ツール")
-        self.canvas.setBackgroundBrush(Qt.GlobalColor.lightGray)
+        self.canvas.setBackgroundBrush(QColor("#dddddd"))
 
         nav = QFrame()
         nav.setObjectName("navigator")
@@ -224,7 +224,7 @@ class WorkspaceEditor(RibbonEditor):
         self.page_number.setRange(1, 1)
         self.page_number.setKeyboardTracking(False)
         self.page_number.setEnabled(False)
-        self.page_number.valueChanged.connect(lambda n: self.goto(n - 1))
+        self.page_number.valueChanged.connect(self.jump_from_spin)
         bar.addWidget(self.page_number)
         self.page_total = QLabel("/ 0")
         bar.addWidget(self.page_total)
@@ -299,6 +299,12 @@ class WorkspaceEditor(RibbonEditor):
                 self.page_number.setValue(self.index + 1)
             self.page_total.setText("/ " + str(self.doc.page_count))
             self.zoom_value.setText(f"{self.scale * 100:.0f}%")
+
+    def jump_from_spin(self, n):
+        self.goto(n - 1)
+        if self.session:
+            with QSignalBlocker(self.page_number):
+                self.page_number.setValue(self.index + 1)
 
     def fit_page(self):
         self.require()
@@ -394,7 +400,7 @@ def main():
     app.setApplicationName("PDFediting")
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE + WORKSPACE_STYLE)
-    if "--classic" in sys.argv:
+    if "--classic" in sys.argv and "--self-test" not in sys.argv:
         window = RibbonEditor()
     else:
         window = WorkspaceEditor()
