@@ -15,6 +15,15 @@ try{
  page.on("pageerror",e=>console.error("browser error",e));
  await page.goto("http://127.0.0.1:8080/");
  await page.waitForFunction(()=>document.documentElement.dataset.editorReady==="true",{},{timeout:60000});
+ assert.equal(await page.locator("main #ribbon").count(),1);
+ await page.locator("#togglePages").click();
+ assert.equal(await page.locator("#pages").isVisible(),false);
+ await page.locator("#togglePages").click();
+ assert.equal(await page.locator("#pages").isVisible(),true);
+ await page.locator("#toggleProperties").click();
+ assert.equal(await page.locator("#inspector").isVisible(),false);
+ await page.locator("#toggleProperties").click();
+ assert.equal(await page.locator("#inspector").isVisible(),true);
  await page.locator("#welcome [data-act=new]").click();
  await page.locator("#sheet").waitFor({state:"visible"});
  await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("1 / 1"));
