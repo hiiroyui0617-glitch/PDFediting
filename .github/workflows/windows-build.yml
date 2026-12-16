@@ -26,12 +26,14 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt pyinstaller
       - name: Compile Python
-        run: python -m compileall -q app.py advanced_app.py ribbon_app.py text_objects.py rich_math.py office_widgets.py conversion.py
+        run: python -m compileall -q app.py advanced_app.py ribbon_app.py workspace_app.py text_objects.py rich_math.py office_widgets.py conversion.py
       - name: Regression tests
         timeout-minutes: 8
         run: python -m unittest -v test_engine test_advanced test_ribbon test_office_widgets
+      - name: Workspace smoke test
+        run: python workspace_app.py --self-test
       - name: Build Windows EXE
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name PDFediting --collect-all pymupdf --collect-all pdf2docx --collect-all cv2 --hidden-import win32com.client --hidden-import openpyxl --hidden-import docx --hidden-import pptx --hidden-import matplotlib.mathtext ribbon_app.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name PDFediting --collect-all pymupdf --collect-all pdf2docx --collect-all cv2 --hidden-import win32com.client --hidden-import openpyxl --hidden-import docx --hidden-import pptx --hidden-import matplotlib.mathtext workspace_app.py
       - name: Smoke test EXE
         shell: pwsh
         run: |
